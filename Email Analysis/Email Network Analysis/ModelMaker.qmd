@@ -1,0 +1,814 @@
+---
+title: "Epstein Network: TERGM Analysis"
+author: "Mark Scott"
+format: 
+  html:
+    self-contained-math: true
+    embed-resources: true
+execute:
+  cache: false
+  warning: false
+  message: false
+---
+
+- [Hypothesis 1]{.underline}: We will see strong clustering around sex.
+- [Hypothesis 2]{.underline}: Women are more likely to act as brokers across the network.
+  + Both of these hypotheses will be measured using the sex column populated from Wikipedia and manual entry.
+  + We will be considering brokerage and local clustering coefficients. (Need to make sure model catches this)
+
+
+
+
+
+# 1  Setup
+
+```{r}
+#| label: setup
+
+set.seed(454786)
+
+library(btergm)     # btergm(), mtergm(), gof()
+library(statnet)    # network utilities
+library(texreg)     # screenreg(), htmlreg()
+library(tidyverse)
+
+if (!dir.exists("Models")) dir.create("Models")
+```
+
+---
+
+# 2  Load & Prepare Network
+
+```{r}
+#| label: load-network
+
+net_list <- readRDS("net_list.rds")
+
+cat("Networks loaded  :", length(net_list), "\n")
+cat("Years            :", names(net_list)[1], "–", names(net_list)[length(net_list)], "\n")
+cat("Network size     :", network.size(net_list[[1]]), "nodes\n")
+cat("Vertex attributes:", list.vertex.attributes(net_list[[1]]), "\n")
+cat("Edge attributes  :", list.edge.attributes(net_list[[1]]), "\n")
+```
+
+
+
+
+
+```{r}
+net_list <- lapply(net_list, function(net) {
+  s <- net %v% "sex"
+  # nodeofactor/nodeifactor require complete data — fill NA as third category "U"
+  s_filled       <- ifelse(is.na(s), "U", s)
+  net %v% "sex"  <- s_filled
+  # Numeric version for nodecov if needed: M=1, F=0, U=0.5 (mean imputation) (THIS IS WHAT WE SHOULD USE!!!!)
+  net %v% "sex_01" <- ifelse(s_filled == "M", 1, ifelse(s_filled == "F", 0, 0.5))
+  net
+})
+
+mid <- net_list[["2010"]]
+cat("\nSex distribution in 2010 (after fill):\n")
+print(table(mid %v% "sex"))
+cat("sex_01 distribution:\n")
+print(table(mid %v% "sex_01"))
+gendercheck <- unlist(map(names(net_list), function(yr) {
+  net   <- net_list[[yr]]
+  sex   <- net %v% "sex"
+  names <- net %v% "vertex.names"
+  names[sex == "U"]
+})) |> unique()
+```
+
+
+
+Now lets make make a sub network to deal with the sparse years (1992-2008) WE DONT USE THIS:
+
+- [If we want to use this, another check is needed to ensure that there are still 990 active nodes across the networks]{.underline}
+
+```{r}
+year_start <- 2009   # Epstein conviction year + 1 (first year with real data)
+year_end   <- 2019   # Epstein's death
+
+net_sub <- net_list[as.character(year_start:year_end)]
+cat("Subset:", length(net_sub), "networks (",
+    year_start, "–", year_end, ")\n")
+cat("Network size:", network.size(net_sub[[1]]), "nodes\n")
+```
+
+
+**Important check on normalized betweeness (timevarying)**
+
+This is less important now that we are using *Burt's Constraint*. 
+
+```{r}
+# rescale = TRUE gives values in [0, 1], making the nodecov coefficient interpretable as the effect of moving from minimum to maximum betweenness. This is the proxy for H2: brokerage position.
+# Note: betweenness and degree are correlated (in sparse networks).
+#     gwidegree/gwodegree are kept because they control degree *distribution*
+#     (heterogeneity), not raw centrality. Both terms are doing different work.
+
+net_sub <- lapply(net_sub, function(net) {
+  bc <- sna::betweenness(net, gmode = "digraph", rescale = TRUE)
+  net %v% "betweenness" <- bc
+  net
+})
+
+# Sanity check — betweenness should be non-trivially distributed
+bc_2013 <- net_sub[["2013"]] %v% "betweenness"
+cat("Betweenness (2013): mean =", round(mean(bc_2013), 4),
+    " max =", round(max(bc_2013), 4),
+    " % > 0 =", round(mean(bc_2013 > 0) * 100, 1), "%\n")
+```
+
+
+
+
+---
+
+# 3  Model Specifications
+
+Model nesting follows a clear progression. `memory(lag = 1, type =
+"stability")` is included in **all** models as a structural control — without it
+every other term absorbs temporal autocorrelation and estimates are unreliable.
+Because the memory term requires a lagged network, the first time point (2000) is
+dropped and estimation covers 2001–2020.
+
+Note: `active` is deliberately excluded. It is tautological because it was
+defined as "sent or received $\ge1$ email this year", which is identical to having
+any edges in the network.
+
+```{r}
+#| label: model-specs
+
+# Shared decay (GW statistics)
+alpha <- 0.5
+
+
+f_baseline <- ~ edges +
+  memory(lag = 1, type = "stability")
+
+
+f_structural <- ~ edges +
+  mutual +
+  gwidegree(alpha, fixed = TRUE) +
+  gwodegree(alpha, fixed = TRUE) +
+  gwesp(alpha,    fixed = TRUE)  +
+  memory(lag = 1, type = "stability")
+
+
+f_nodal <- ~ edges +
+  mutual +
+  gwidegree(alpha, fixed = TRUE) +
+  gwodegree(alpha, fixed = TRUE) +
+  gwesp(alpha,    fixed = TRUE)  +
+  nodeofactor("sex") +               # sender sex main effect (M vs F)
+  nodeifactor("sex") +               # receiver sex main effect (M vs F)
+  nodematch("sex")   +               # sex homophily
+  memory(lag = 1, type = "stability")
+
+
+f_temporal <- ~ edges +
+  mutual +
+  gwidegree(alpha, fixed = TRUE) +
+  gwodegree(alpha, fixed = TRUE) +
+  gwesp(alpha,    fixed = TRUE)  +
+  nodeofactor("sex") +
+  nodeifactor("sex") +
+  nodematch("sex")   +
+  timecov(transform = function(t) as.numeric((t + 1999) >= 2008)) +
+  memory(lag = 1, type = "stability")
+
+
+# Tests sensitivity; ctriple + ttriple can cause degeneracy in dense networks.
+f_triads <- ~ edges +
+  mutual +
+  gwidegree(alpha, fixed = TRUE) +
+  gwodegree(alpha, fixed = TRUE) +
+  ctriple +
+  ttriple +
+  nodeicov("constraint") +
+  nodeocov("constraint") +
+  nodeofactor("sex") +
+  nodeifactor("sex") +
+  nodematch("sex")   +
+  timecov(transform = function(t) as.numeric((t + 1999) >= 2008)) +
+  memory(lag = 1, type = "stability")
+  
+  
+n_years <- length(net_list)
+
+f_final <- ~ edges +
+  # --- Structural controls (same as M4 — do not remove) ---------------------
+  mutual +                              # reciprocity
+  gwidegree(alpha, fixed = TRUE) +      # in-degree heterogeneity
+  gwodegree(alpha, fixed = TRUE) +      # out-degree heterogeneity
+  gwesp(alpha, fixed = TRUE) +          # triadic closure (also relevant for H1)
+  # H2: Brokerage 
+  nodeicov("constraint") +
+  nodeocov("constraint") +
+  # H1: Sex clustering / homophily
+  nodeofactor("sex") +
+  nodeifactor("sex") +
+  nodematch("sex") +
+  # Temporal trend
+  timecov(transform = function(t) (t - 1) / (n_years - 1)) +
+  # Temporal control
+  memory(lag = 1, type = "stability")  
+  
+  
+```
+
+Now we need to add constraint:
+
+```{r}
+library(igraph)
+library(intergraph) 
+
+constraint_list <- lapply(net_list, function(net) {
+ ig <- intergraph::asIgraph(net)
+  ct <- igraph::constraint(ig)
+  ct[is.nan(ct) | is.na(ct)] <- 1
+  ct
+})
+
+### Lag it: assign t-1 constraint to year t
+for (i in seq_along(net_list)) {
+  if (i == 1) {
+    net_list[[i]] %v% "constraint" <- rep(1, network.size(net_list[[i]]))
+  } else {
+    net_list[[i]] %v% "constraint" <- constraint_list[[i - 1]]
+  }
+}
+```
+
+---
+
+# 4  Fit btergm Models
+
+**Run these chunks manually in the console, not during render.**
+
+- Each `saveRDS` call writes the fitted object to `Models/`. The loading chunks
+in Section 5 read them back for display.
+- `R = 500` is suitable for test runs.  `R = 1000` for the final estimation. 
+- `parallel = "snow"` is commented out because its causing errors on Mark's Windows 10 PC.
+- If the code is unstable use `ncpus = 1` or `ncpus = 2` (Check how many CPU cores you have, and if you can handle normal operations on a reduced CPU allocation.)
+
+
+```{r}
+#| label: fit-m1
+#| eval: false
+
+mod_1 <- btergm(
+  update(f_baseline, net_list ~ .),
+  R     = 1000,
+  ncpus = 3
+  # parallel = "snow"
+)
+saveRDS(mod_1, "Models/mod_1_baseline.rds")
+cat("mod_1 saved\n")
+```
+
+```{r}
+#| label: fit-m2
+#| eval: false
+
+mod_2 <- btergm(
+  update(f_structural, net_list ~ .),
+  R     = 1000,
+  ncpus = 3
+)
+saveRDS(mod_2, "Models/mod_2_structural.rds")
+cat("mod_2 saved\n")
+```
+
+```{r}
+#| label: fit-m3
+#| eval: false
+
+mod_3 <- btergm(
+  update(f_nodal, net_list ~ .),
+  R     = 1000,
+  ncpus = 3
+)
+saveRDS(mod_3, "Models/mod_3_nodal.rds")
+cat("mod_3 saved\n")
+```
+
+```{r}
+#| label: fit-m4
+#| eval: false
+
+mod_4 <- btergm(
+  update(f_temporal, net_list ~ .),
+  R     = 1000,
+  ncpus = 3
+)
+saveRDS(mod_4, "Models/mod_4_temporal.rds")
+cat("mod_4 saved\n")
+```
+
+```{r}
+#| label: fit-m-alt
+#| eval: false
+
+# Sensitivity check — replace gwesp with explicit ctriple + ttriple
+mod_alt <- btergm(
+  update(f_triads, net_list ~ .),
+  R     = 1000,
+  ncpus = 3
+)
+saveRDS(mod_alt, "Models/mod_alt_triads.rds")
+cat("mod_alt saved\n")
+```
+
+
+
+```{r}
+#| label: estimateFinalMode
+#| eval: false
+
+
+
+# OLD BETWEENESS NO GOOD. 
+# net_list <- lapply(net_list, function(net) {
+#   bc <- sna::betweenness(net, gmode = "digraph", rescale = TRUE)
+#   bc[is.nan(bc)] <- 0
+#   net %v% "betweenness" <- bc
+#   net
+# })
+#
+# n_nodes <- length(bc_list[[1]])
+# 
+# for (i in seq_along(net_list)) {
+#   if (i == 1) {
+#     net_list[[i]] %v% "betweenness" <- rep(0, n_nodes)  # no lag available
+#   } else {
+#     net_list[[i]] %v% "betweenness" <- bc_list[[i - 1]] # t-1 betweenness
+#   }
+# }
+
+
+#Burt's Constraint
+
+
+
+
+mod_final <- btergm(
+  update(f_final, net_list ~ .),
+  R    = 1000,   # increase to 1000 for final 
+  ncpus = 3
+)
+saveRDS(mod_final, "Models/mod_final.rds")
+cat("mod_final saved\n")
+summary(mod_final)
+
+
+```
+
+
+
+---
+
+# 5  Load btergm Models
+
+```{r}
+#| label: load-btergm
+
+mod_1   <- readRDS("Models/mod_1_baseline.rds")
+mod_2   <- readRDS("Models/mod_2_structural.rds")
+mod_3   <- readRDS("Models/mod_3_nodal.rds")
+mod_4   <- readRDS("Models/mod_4_temporal.rds")
+mod_alt <- readRDS("Models/mod_alt_triads.rds")
+mod_final <- readRDS("Models/mod_final.rds")
+
+cat("All btergm models loaded\n")
+```
+
+---
+
+# 6  Fit mtergm Validation Models
+
+`mtergm()` estimates the same specification via MCMC-MLE rather than
+bootstrapping. It provides standard errors and conventional p-values, which
+are useful for comparison and for reviewers who prefer likelihood-based
+inference. Comparing btergm and mtergm estimates verifies robustness.
+
+```{r}
+#| label: fit-mtergm
+#| eval: false
+
+
+library(igraph)
+library(intergraph) 
+
+constraint_list <- lapply(net_list, function(net) {
+ ig <- intergraph::asIgraph(net)
+  ct <- igraph::constraint(ig)
+  ct[is.nan(ct) | is.na(ct)] <- 1
+  ct
+})
+
+# Lag it: assign t-1 constraint to year t
+for (i in seq_along(net_list)) {
+  if (i == 1) {
+    net_list[[i]] %v% "constraint" <- rep(1, network.size(net_list[[i]]))
+  } else {
+    net_list[[i]] %v% "constraint" <- constraint_list[[i - 1]]
+  }
+}
+
+# Grab the btergm coeffiecients to help the mtergm get started.
+btergm_coefs <- coef(mod_final)
+names(btergm_coefs) <- gsub("\\[\\[i\\]\\]", "", names(btergm_coefs))
+
+print(names(btergm_coefs)) #make sure the btergm [i] is removed otherwise the mtergm will start running then fail after a few minutes.
+
+
+mod_mtergm <- mtergm(
+  update(f_final, net_list ~ .),
+  control = control.ergm(
+    init                = btergm_coefs,
+    MCMLE.density.guard = 1000,
+    MCMC.samplesize     = 10000,
+    MCMC.burnin         = 200000,
+    MCMC.interval       = 100,
+    MCMLE.maxit         = 100
+  )
+)
+saveRDS(mod_mtergm, "Models/mod_mtergm_full.rds")
+cat("mod_mtergm saved\n")
+
+
+gof_mtergm <- btergm::gof(
+  mod_mtergm,
+  statistics = c(deg, odeg, ideg, esp, rocpr),
+  nsim       = 200,
+  verbose    = TRUE    
+)
+saveRDS(gof_mtergm, "Models/gof_mtergm.rds")
+
+```
+
+```{r}
+#| label: load-mtergm
+
+# mod_mtergm <- readRDS("Models/mod_mtergm_full.rds")
+# cat("mod_mtergm loaded\n")
+
+
+```
+
+---
+
+# 7  Results
+
+## Nested btergm Models
+
+```{r}
+#| label: table-btergm
+
+screenreg(
+  list(mod_1, mod_2, mod_3, mod_4),
+  custom.model.names = c("M1: Baseline", "M2: Structural",
+                         "M3: Nodal",   "M4: Temporal"),
+  ci.force    = TRUE,
+  ci.test     = 0,          # flag coefficients where CI excludes 0
+  single.row  = FALSE,
+  digits      = 3,
+  custom.note = paste(
+    "Bootstrapped 95% confidence intervals (R = 500).",
+    "Coefficients significant where CI excludes zero."
+  )
+)
+```
+
+
+## btergm vs mtergm: Full Model Comparison
+
+```{r}
+#| label: table-validation
+
+# screenreg(
+#   list(mod_4, mod_mtergm),
+#   custom.model.names = c("btergm (M4)", "mtergm"),
+#   ci.force   = TRUE,
+#   ci.test    = 0,
+#   single.row = FALSE,
+#   digits     = 3,
+#   custom.note = paste(
+#     "btergm: bootstrapped 95% CIs (R = 500).",
+#     "mtergm: MCMC-MLE with conventional standard errors."
+#   )
+# )
+
+```
+
+## Alternative Structural Specification
+
+```{r}
+#| label: table-alt
+
+screenreg(
+  list(mod_4, mod_alt),
+  custom.model.names = c("M4: gwesp", "M-Alt: ctriple + ttriple"),
+  ci.force   = TRUE,
+  ci.test    = 0,
+  single.row = FALSE,
+  digits     = 3,
+  custom.note = "Sensitivity check: gwesp vs explicit triad terms."
+)
+
+
+screenreg(
+  list(mod_4, mod_final),
+  custom.model.names = c("M4: Full 2001–2020", "M-Final: 2009–2019"),
+  ci.force  = TRUE,
+  ci.test   = 0,
+  single.row = FALSE,
+  digits    = 3,
+  custom.note = paste(
+    "Bootstrapped 95% CIs (R = 500).",
+    "M-Final includes time-varying betweenness and",
+    "is estimated on the", year_start, "–", year_end, "window only."
+  )
+)
+
+```
+
+```{r}
+#| eval: false
+
+gof_m_alt <- btergm::gof(
+  mod_alt,
+  statistics = c(deg, odeg, ideg, geodesic, esp, rocpr),
+  nsim       = 200,
+  verbose    = TRUE
+)
+saveRDS(gof_m_alt, "Models/gof_m_alt.rds")
+cat("GOF saved\n")
+```
+
+
+```{r}
+gof_m_alt <- readRDS("Models/gof_m_alt.rds")
+
+plot(gof_m_alt)
+
+```
+
+
+
+---
+
+# 8  Goodness of Fit
+
+GOF compares statistics of networks simulated from the fitted model against the
+observed networks. `rocpr` produces ROC and Precision-Recall curves. ROC and Precision -Recall curves are the primary
+diagnostic for temporal ERGMs showing whether the model correctly discriminates
+present and absent ties across all time points.
+
+```{r}
+#| label: fit-gof
+#| eval: false
+
+gof_mod_final <- btergm::gof(
+  mod_final,
+  statistics = c(deg, odeg, ideg, geodesic, esp, rocpr),
+  nsim       = 1000,
+  verbose    = TRUE
+)
+saveRDS(gof_mod_final, "Models/gof_mod_final.rds")
+cat("GOF saved\n")
+```
+
+```{r}
+#| label: load-gof
+
+gof_mod_final <- readRDS("Models/gof_mod_final.rds")
+```
+
+## GOF Plots
+
+```{r}
+#| label: plot-gof-struct
+#| fig-width: 10
+#| fig-height: 8
+
+# Structural statistics: degree distributions and shared partners
+plot(gof_mod_final,
+     statistics = c(deg, odeg, ideg, esp),
+     main       = "M4: GOF — Structural Statistics")
+```
+
+```{r}
+#| label: plot-gof-geodesic
+#| fig-width: 8
+#| fig-height: 4
+
+plot(gof_mod_final,
+     statistics = c(geodesic),
+     main       = "M4: GOF — Geodesic Distance")
+```
+
+```{r}
+#| label: plot-gof-rocpr
+#| fig-width: 10
+#| fig-height: 5
+
+# ROC and PR curves — most important diagnostic for TERGM
+plot(gof_mod_final,
+     statistics = c(rocpr),
+     main       = "M4: GOF — ROC and Precision-Recall")
+
+
+```
+
+---
+
+# 9  Summary
+
+```{r}
+#| label: summary
+
+models_saved <- list.files("Models", pattern = "\\.rds$")
+cat("Models saved to Models/:\n")
+cat(paste(" ", models_saved, collapse = "\n"), "\n\n")
+
+# cat("Model AIC / log-likelihood comparison (mtergm):\n")
+#cat("  Log-likelihood:", logLik(mod_mtergm), "\n")
+#cat("  AIC           :", AIC(mod_mtergm),    "\n")
+
+cat("\nNumber of time points used in estimation:",
+    length(net_list) - 1,  # lag = 1 drops first year
+    "(", names(net_list)[2], "–", names(net_list)[length(net_list)], ")\n")
+```
+
+---
+
+# Notes on Model Terms
+
+```{r}
+#| label: notes
+#| echo: false
+#| output: asis
+
+cat("
+**edges**: Baseline density term (intercept).
+
+**mutual**: Reciprocity — are directed ties more likely when the reverse tie also
+exists?
+
+**gwidegree / gwodegree** (α = 0.5, fixed): Geometrically weighted in- and
+out-degree distributions. Controls for degree heterogeneity and prevents
+model degeneracy from pure star terms.
+
+**gwesp** (α = 0.5, fixed): Geometrically weighted edgewise shared partners.
+Captures triadic closure — tendency for communication partners to also
+communicate with each other.
+
+**nodeofactor / nodeifactor** ('sex'): Main effects of sender and receiver sex
+on tie probability (M vs F as baseline). Nodes with unknown sex are excluded
+from these statistics (not imputed).
+
+**nodematch** ('sex'): Sex homophily — are same-sex dyads more or less likely to
+communicate than mixed-sex dyads?
+
+**timecov**: Time-varying covariate coded 0 for 2000–2007, 1 for 2008–2020.
+Captures the structural break associated with Epstein's 2008 plea agreement.
+The index is t + 1999 where t is the 1-based position in net_list.
+
+**memory** (lag = 1, type = 'stability'): Controls for tie persistence — whether
+a tie that existed in the previous year is more likely to persist. Essential in
+all TERGM models to prevent temporal autocorrelation from inflating other
+estimates. Dropping the first time point (2000) is expected behaviour.
+")
+```
+
+
+#H2
+
+
+Use a linear mixed effects model to see if the brokerage term (which is sig) is more likely to be women, men, or unknown
+
+```{r}
+#| label: HSupp
+#| eval: false
+
+# =============================================================================
+# SECTION: Supplementary — Does sex predict brokerage position?
+# (This is outside the ERGM; it is a descriptive test of H2)
+#
+# Logic: the ERGM tells you whether high-betweenness nodes form more ties.
+# This regression tells you whether women disproportionately *are* those nodes.
+# Together they constitute the full H2 test.
+# =============================================================================
+
+library(lme4)
+
+# Build a person-year data frame from net_sub
+brokerage_df <- map_dfr(names(net_list), function(yr) {
+  net <- net_list[[yr]]
+  deg <- sna::degree(net, gmode = "digraph")
+  tibble(
+    year        = as.integer(yr),
+    name        = net %v% "vertex.names",
+    sex         = net %v% "sex",
+    betweenness = net %v% "betweenness",
+    active      = as.integer(deg > 0)
+  )
+}) |>
+  filter(
+    active == 1,   # only nodes present in the network that year
+    sex    != "U"  # exclude unknown sex — they are structurally imputed, not real
+  )
+
+cat("Person-year observations:", nrow(brokerage_df), "\n")
+cat("Sex breakdown:\n")
+print(table(brokerage_df$sex))
+
+# Mixed model: betweenness ~ sex + year fixed effects + person random intercept
+# year as factor controls for network-level variation (some years simply have
+# higher betweenness values because the network is sparser).
+# Person random intercept controls for the fact that the same individuals
+# appear across multiple years.
+brokerage_nz <- brokerage_df |> filter(betweenness > 0)
+
+m_broker_log <- lmer(
+  log(betweenness) ~ sex + factor(year) + (1 | name),
+  data = brokerage_nz
+)
+
+saveRDS(m_broker_log, "m_broker_log.rds")
+
+summary(m_broker_log)
+
+```
+
+```{r}
+#| label: HSuppConst
+#| eval: false
+
+library(lme4)
+library(igraph)
+library(intergraph) 
+
+constraint_list <- lapply(net_list, function(net) {
+ ig <- intergraph::asIgraph(net)
+  ct <- igraph::constraint(ig)
+  ct[is.nan(ct) | is.na(ct)] <- 1
+  ct
+})
+
+# Lag it: assign t-1 constraint to year t
+for (i in seq_along(net_list)) {
+  if (i == 1) {
+    net_list[[i]] %v% "constraint" <- rep(1, network.size(net_list[[i]]))
+  } else {
+    net_list[[i]] %v% "constraint" <- constraint_list[[i - 1]]
+  }
+}
+
+brokerage_df <- map_dfr(names(net_list), function(yr) {
+  net <- net_list[[yr]]
+  deg <- sna::degree(net, gmode = "digraph")
+  tibble(
+    year       = as.integer(yr),
+    name       = net %v% "vertex.names",
+    sex        = net %v% "sex",
+    constraint = net %v% "constraint",   
+    active     = as.integer(deg > 0)
+  )
+}) |>
+  filter(active == 1, sex != "U")
+
+# No need to filter constraint > 0 since isolated nodes already removed
+# by active == 1. But constraint == 1 means maximally constrained (no brokerage)
+# so you may want to filter similarly:
+brokerage_nz <- brokerage_df |> filter(constraint < 1)
+
+m_broker_constraint <- lmer(
+  constraint ~ sex + factor(year) + (1 | name),
+  data = brokerage_nz
+)
+
+saveRDS(m_broker_constraint, "m_broker_constraint.rds")
+
+summary(m_broker_constraint)
+
+
+
+# double Check BUT ITS BASED ON OUR MODEL ONLY SO BEWARE
+
+library(betareg)
+
+# betareg requires outcome strictly in (0,1) — no exact 0s or 1s
+# constraint < 1 already handled; check for exact 0s
+sum(brokerage_nz$constraint == 0)  # if any, nudge slightly: + 0.001
+
+m_broker_beta <- betareg(
+  constraint ~ sex + factor(year),
+  data = brokerage_nz
+)
+summary(m_broker_beta)
+saveRDS(m_broker_beta, "m_broker_beta.rds")
+```
+

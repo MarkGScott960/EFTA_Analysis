@@ -1,0 +1,1443 @@
+---
+title: "Epstein Network: Raw Headers → btergm Network Objects"
+author: ""
+format: 
+  html:
+    self-contained-math: true
+    embed-resources: true
+execute:
+  cache: false
+  warning: false
+  message: false
+---
+
+# 1  Setup
+
+```{r setup}
+#| label: setup
+library(tidyverse)
+library(lubridate)
+library(stringdist)
+library(statnet)
+library(predictrace)
+
+RawData <- read_csv("headers.csv", show_col_types = FALSE)
+
+
+problems(RawData)
+
+CleanedNames <- read_csv("CleanNames.csv") |>
+  rename(node = CleanNames) |>
+  mutate(node = iconv(node, to = "UTF-8", sub = " ") |>
+            str_replace_all("\u00a0", " ") |> 
+           str_to_lower() |> 
+           str_trim() |> 
+           str_squish()) |>
+  distinct(node) |>
+  filter(str_detect(node, " ")) |>
+  filter(!str_detect(node, regex("apple|mail",        ignore_case = TRUE))) |>
+  filter(!str_detect(node, regex("^ny|corp|redacted", ignore_case = TRUE))) |>
+  arrange(node) |>
+  mutate(index = row_number())
+
+clean_names_vec <- CleanedNames$node
+
+cat("Input rows     :", nrow(RawData),      "\n")
+cat("Canonical names:", nrow(CleanedNames), "\n")
+```
+
+---
+
+# 2  Node Attributes
+
+```{r node-attributes}
+#| label: node-attributes
+
+gender_threshold <- 0.80
+
+# Load manual codings
+if (file.exists("NodeAttributes.csv")) {
+  node_attrs_manual <- read_csv("NodeAttributes.csv", show_col_types = FALSE) |>
+    mutate(node = str_to_lower(str_trim(node))) |>
+    mutate(node = str_replace_all(node, "\u00a0", " ") |>
+              iconv(to = "UTF-8", sub = " ")        |>
+              str_to_lower()                         |>
+              str_trim()                             |>
+              str_squish()) |>
+    select(node, sex) |>
+    distinct(node, .keep_all = TRUE)
+  cat("NodeAttributes.csv loaded:", nrow(node_attrs_manual), "rows\n")
+} else {
+  node_attrs_manual <- tibble(node = character(), sex = character())
+  cat("NodeAttributes.csv not found — all sex values will be predicted or NA.\n")
+}
+
+#  Predict gender for nodes with missing sex 
+nodes_to_predict <- CleanedNames |>
+  left_join(node_attrs_manual, by = "node") |>
+  filter(is.na(sex)) |>
+  pull(node)
+
+#clean weird text encodings 
+if (length(nodes_to_predict) > 0) {
+  name_df <- tibble(
+    node       = nodes_to_predict,
+    first_name = word(nodes_to_predict, 1) |>
+                   iconv(to = "ASCII//TRANSLIT") |>
+                   str_to_lower() |>
+                   str_trim()
+  )
+
+#Predict
+  unique_names <- unique(name_df$first_name[!is.na(name_df$first_name)])
+
+  pred_lookup <- predict_gender(unique_names, probability = TRUE) |>
+    mutate(
+      sex_predicted = case_when(
+        probability_female >= gender_threshold ~ "F",
+        probability_male   >= gender_threshold ~ "M",
+        TRUE                                   ~ NA_character_
+      )
+    ) |>
+    select(first_name = name, sex_predicted)
+  pred_raw <- name_df |>
+    left_join(pred_lookup, by = "first_name") |>
+    select(node, sex_predicted)
+
+  n_predicted <- sum(!is.na(pred_raw$sex_predicted))
+  cat("Gender predicted for", n_predicted, "of", length(nodes_to_predict),
+      "nodes missing manual coding\n")
+} else {
+  pred_raw <- tibble(node = character(), sex_predicted = character())
+  cat("All nodes have manual sex codings — prediction skipped.\n")
+}
+
+#  Merge: manual takes priority n prediction fills the gaps
+node_attrs <- CleanedNames |>
+  select(node) |>
+  left_join(node_attrs_manual, by = "node") |>
+  left_join(pred_raw,          by = "node") |>
+  mutate(
+    sex        = coalesce(sex, sex_predicted),
+    sex_source = case_when(
+      node %in% node_attrs_manual$node & !is.na(sex) ~ "manual",
+      !is.na(sex_predicted)                           ~ "predicted",
+      TRUE                                            ~ NA_character_
+    )
+  ) |>
+  select(node, sex, sex_source)
+
+# What it got/missed
+cat("\nSex coverage across all", nrow(node_attrs), "canonical nodes:\n")
+node_attrs |>
+  count(sex, sex_source) |>
+  arrange(sex_source, sex) |>
+  print()
+
+n_still_missing <- sum(is.na(node_attrs$sex))
+cat("\nStill missing:", n_still_missing, "nodes",
+    sprintf("(%.1f%%)\n", n_still_missing / nrow(node_attrs) * 100))
+```
+
+---
+
+# 3  Parameters
+
+```{r params}
+#| label: params
+
+
+
+
+IntYears        <- 2000:2020   # years to include in the network
+run_fuzzy       <- TRUE        # set FALSE to skip  fuzzy pass
+fuzzy_threshold <- 0.88        # Jaro–Winkler acceptance threshold
+
+
+add_inverted       <- TRUE     # flip detected last-first names → first-last
+add_garbage_to_bad <- FALSE    # exclude auto-detected garbage entries
+
+
+path_net_list       <- "net_list.rds"
+path_missed         <- "missed_nodes.csv"
+path_nodelist       <- "NodeList.csv"
+path_strict_headers <- "HeadersFinal.csv"
+```
+
+---
+
+# 4  Configuration: Bad Names
+
+This is less important. Focus on building the CleanNames vector first.
+```{r bad-names}
+#| label: bad-names
+
+BadNames <- c(
+  "little st james", "st thomas", "new york", "palm beach",
+  "mail delivery subsystem", "wire returns", "auto europe",
+  "multiple recipients", "conversation-id", "date-received",
+  "investor services", "trip planning", "assistant manager",
+  "business team", "american express travel"
+)
+```
+
+---
+
+# 5  Configuration: Garbage Patterns
+
+```{r garbage-patterns}
+#| label: garbage-patterns
+
+garbage_patterns_regex <- c(
+  "wire returns", "invest$", "apple store", "aviation",
+  "services$", "booking", "planning$", "team$",
+  "manager$", "assistant", "^'.*'$",
+  "conversation-id", "date-received", "date-last-viewed",
+  "flags", "gmail-label", "remote-", "\\s+-$", "^-\\s+",
+  "multiple recipients", "auto europe", "upper east side",
+  "north assistant", "continuum north", "fort worth texas",
+  "private equity group", "quality bath"
+)
+```
+
+---
+
+# 6  Configuration: Common First Names
+
+```{r first-names}
+#| label: first-names
+
+common_first_names <- c(
+  "aaron", "adam", "alan", "albert", "alex", "alexander", "alfred", "alice",
+  "amanda", "amber", "amy", "andrea", "andrew", "angela", "ann", "anna",
+  "anne", "anthony", "arthur", "ashley", "barbara", "benjamin", "beth",
+  "betty", "beverly", "bill", "bob", "bonnie", "brandon", "brenda", "brian",
+  "bruce", "carl", "carol", "caroline", "carolyn", "catherine", "charles",
+  "charlotte", "cheryl", "chris", "christian", "christina", "christine",
+  "christopher", "cindy", "clarence", "claudia", "craig", "cynthia", "cyndee",
+  "dan", "daniel", "danny", "david", "dawn", "debbie", "deborah", "debra",
+  "denise", "dennis", "diana", "diane", "don", "donald", "donna", "doris",
+  "dorothy", "douglas", "earl", "ed", "eddie", "edward", "eileen", "elaine",
+  "elizabeth", "ellen", "emily", "eric", "erik", "ernest", "eugene", "eva",
+  "evelyn", "fernando", "florence", "frances", "francis", "frank", "fred",
+  "frederick", "gabriel", "gail", "gary", "george", "gerald", "gloria",
+  "grace", "greg", "gregory", "harold", "harry", "heather", "helen", "henry",
+  "herbert", "howard", "irene", "jack", "jackie", "jacob", "james", "jamie",
+  "jane", "janet", "janice", "jason", "jean", "jeff", "jeffrey", "jennifer",
+  "jeremy", "jerry", "jesse", "jessica", "jill", "jim", "jimmy", "joan",
+  "joanne", "joe", "john", "johnny", "jonathan", "jordan", "jose", "joseph",
+  "joshua", "joyce", "juan", "judith", "judy", "julia", "julie", "justin",
+  "karen", "katherine", "kathleen", "kathryn", "kathy", "katie", "keith",
+  "kelly", "kenneth", "kevin", "kim", "kimberly", "larry", "laura", "lauren",
+  "lawrence", "lee", "leonard", "leslie", "lillian", "linda", "lisa", "lois",
+  "lori", "louis", "louise", "lucille", "lynn", "margaret", "maria", "marie",
+  "marilyn", "marion", "marjorie", "mark", "marlowe", "martha", "martin",
+  "mary", "matthew", "maureen", "megan", "melissa", "michael", "michelle",
+  "mildred", "nancy", "nathan", "nicholas", "nicole", "nina", "norma",
+  "norman", "oliver", "pamela", "patricia", "patrick", "paul", "paula",
+  "peggy", "peter", "philip", "phillip", "phyllis", "rachel", "ralph",
+  "randy", "raymond", "rebecca", "richard", "rita", "robert", "robin",
+  "roger", "ronald", "rose", "roy", "ruby", "russell", "ruth", "ryan",
+  "samantha", "samuel", "sandra", "sara", "sarah", "scott", "sean", "sharon",
+  "shawn", "sheila", "shirley", "sophia", "stephanie", "stephen", "steve",
+  "steven", "sue", "susan", "suzanne", "tammy", "teresa", "terry", "theresa",
+  "thomas", "tiffany", "timothy", "tina", "todd", "tom", "tony", "tracy",
+  "tyler", "valerie", "vernon", "victoria", "vincent", "virginia", "walter",
+  "wanda", "wayne", "wendy", "william", "willie", "zachary"
+)
+
+```
+
+---
+
+# 7  Configuration: Collapse Patterns
+
+```{r collapse-patterns}
+#| label: collapse-patterns
+
+collapse_patterns <-str_to_lower(c(
+  "jeevcation|jeffreyepstein|jee vacation|jeffry epstein|je vacation|jeff epstein|jeevacation" = "jeffrey epstein",
+  "jeffrey e\\.?$|jeffrey e\\. |^jeffrey e\\b|jeevacation|effrey epstein|jeffrey =" = "jeffrey epstein",
+  "j epstein" = "jeffrey epstein",
+  "lawrence m krauss"= "lawrence krauss",
+  "ellenoi jarvis"   = "ellen jarvis",
+  "ocariz humberto"  = "ocariz humberto",
+  "ann marie villafana|villafana ann"= "ann villafana",
+  "andrew spin"    = "andrew spiro",
+  "jabor ousef jassim al thani|jabor|labor y" = "jaber yousef jassim al thani",
+  "christian r everdell"= "christian everdell",
+  "^giuffrida david.*"  = "david giuffrida",
+  "^giuffrida davod$"= "david giuffrida",
+  "david citiffrida|david giultrida|david gefrida|david gluffnda|david giuftrida" = "david giuffrida|giuffrida, david",
+  "kesner, daniel" = "daniel kesner",
+  "^young janet.*|young. janet" = "janet young",
+  "robert dicerbo" = "robert dicerbo",
+  "^ps-service young janet$"    = "janet young",
+  "ruth osorio" = "ruth osorio",
+  "ruth sorio" = "ruth osorio",
+  "ruth wimer" = "ruth wiener",
+  "lamster ira" = "ira lamster",
+  "roos nicolas" = "nicolas roos",
+  "biase nicholas" = "nicholas biase",
+  "g max|g. max|gmax" = "ghislaine maxwell",
+  "jeanne brennan" = "Jeanne Brennan Wiebracht",
+  "danya friedman" = "danya friedman",
+  "price scott" = "scott price",
+  "lehane sean" = "sean lehane",
+  "tobiano cynthia" = "cynthia tobiano",
+  "rothschild" = "Jessica de Rothschild",
+  "armen brash" = "armen brash",
+  "weiner daniel" = "daniel weiner",
+  "ball shawn" = "shawn ball",
+  "vijay a sawant" = "vijay sawant",
+  "barry j cohen" = "barry cohen",
+  "masha drokova" = "maria drokova",
+  "john p woods" = "john woods",
+  "richard barnett" = "rich barnett",
+  "the duke|the invisible man" = "andrew mountbatten",
+  "lawrence delson" = "larry delson",
+  "colom olivier" = "oliver colom",
+  "ens amanda|ens, amanda" = "amanda ens",
+  "scott cheryl" = "cheryl scott",
+  "scott jim" = "jim scott",
+  "scott molly" = "molly scott",
+  "scott sydonie"= "sydonie scott",
+  "jose gossipextra" = "jose lambiet",
+  "richard saul wurman" = "richard wurman",
+  "richard iarossi" = "rich iarossi",
+  "bradley j edwards" = "brad edwards",
+  "magliocco gina" = "gina magliocco",
+  "nick nichols" = "nicholas nichols",
+  "mohamed waheed|mohammed waheed" = "mohamed waheed hassan",
+  "l nn fontanilla" = "lyn fontanilla",
+  "robert d critton jr" = "robert critton jr",
+  "nick lambros" = "nicholas lambros",
+  "strauss audrey" = "audrey strauss",
+  "larry visoki|larry larryvisoski|laity visoski|lawrence visoski|lany visosk" = "larry visoski",
+  "chris poole" = "christopher poole",
+  "richard cortese" = "rich cortese",
+  "dyce jamie" = "jamie dyce",
+  "carlosa garcia" = "carlos garcia",
+  "lisa goicuna|lisa goleurla"= "lisa goicuria",
+  "mark -iorton" = "mark horton",
+  "erika a kellerhals" = "erika kellerhals",
+  "sahni anjan" = "anjan sahni",
+  "j cadwell" = "jessica cadwell",
+  "mark spanlande|mark panlande"= "mark lande",
+  "jacobus wendy usafls"= "wendy jacobus",
+  "charles l harper jr"= "charles harper jr",
+  "johnathan schechter"= "jonathan schechter",
+  "jorgensen ryan ferguson" = "ryan jergenson",
+  "downing street" = "uk prime minister",
+  "ekaterina gusarova|katya gusarova"= "katerina gusarova",
+  "kaqua shuliak"= "karyna shuliak",
+  "thomas mucamel|thomas spanmukamal|tom mukamal"= "thomas mukamal",
+  "ting, jess"= "Dr. Jess Ting",
+  "jabor y"= "Hamad bin Jassim bin Jaber Al Thani",
+  "kenneth mallet|kenneth mallek|kenneth maisek|kenneth mabelt|kenneth mullett" = "kenneth mallek",
+  "elizabeth bdidomenico|elizabeth diomenico"= "elizabeth didomenico",
+  "lee bhicks|lee 'flicks" = "lee hicks",
+  "alexander steve|alexander qbstephen"= "alexander stephen",
+  "ellen 'schwartzman"= "ellen schwartzman",
+  "arthur rosn"= "arthur rosen",
+  "judy 'gorham"= "judy gorham",
+  "louis 'schoen"= "louis schoen",
+  "brenda in|brenda jln|brenda sin"= "brenda lin",
+  "lee marchfeid"= "lee marchfeld",
+  "margaret crimmins|margaret gramins|margaret grarrins|margaret gratars" = "margaret gramins",
+  "ike groff" = "ike groff",
+  "paul moms|paul monls|paul moths|paul orns"= "paul morris",
+  "michael brevier" = "michael revier",
+  "nicholas biasc|nicholas blase|nicholas hiase"= "nicholas biase",
+  "rebecca llebeskind"= "rebecca liebeskind",
+  "stephen bmooney"                                       = "stephen mooney",
+  "christopher bpetrock" = "christopher petrock",
+  "brian bdavis" = "brian davis",
+  "james bpollard" = "james pollard",
+  "nicole bwolf"  = "nicole wolf",
+  "martin anna" = "anna martin",
+  "martin blonnie"  = "martin bonnie",
+  "martin claudette" = "claudette martin",
+  "martin lesley"= "lesley martin",
+  "george cara" = "cara george",
+  "george denise"  = "denise george",
+  "geroge j'vonne"  = "j'vonne george",
+  "george janice"  = "janice george",
+  "kelly sean" = "seaan kelly",
+  "jordan ken" = "ken jordan",
+  "norman lorinda" = "norinda norman",
+  "norman vonetta" = "vonetta norman",
+  "lee amber"   = "amber lee",
+  "lee connie"  = "connie lee",
+  "howard diana" = "diana howard",
+  "howard jeff" = "jeff howard",
+  "howard ryan"  = "ryan howard",
+  "herbert nick"= "nick herbert",
+  "herbert tom" = "tom herbert",
+  "leonard jim" = "jim leonard",
+  "leonard tom" = "tom leonard",
+  "dennis lynda" = "lynda dennis",
+  "dennis saida" = "saida dennis",
+  "kelly brian" = "brian kelly",
+  "kim bjay" = "kim jay",
+  "anthony rosalie" = "anthony rosalia",
+  "governor kenneth e mapp" = "kenneth mapp",
+  "christine 'gibbons" = "christine gibbons",
+  "dubov anastasia" = "anastasia dubov",
+  "dichristina marlette" = "mariette dichristina",
+  "krauss lawrence" = "case western reserve univ krauss lawrence",
+  "hameroff stuart" = "stuart hameroff",
+  "nick leese" = "nicholas leese",
+  "pileggi patricia anne" = "patricia pileggi",
+  "meder kimberly"  = "kimberly meder",
+  "barry starwood"= "barry sternlicht",
+  "amy claire dempsey" = "amy dempsey",
+  "erickson abigail" = "abigail erickson",
+  "chris dilon" = "chris dillon",
+  "johnson evan k" = "evan johnson",
+  "heri cedric" = "cedric heri",
+  "roy melinda" = "melinda roy",
+  "lourie andrew" = "andrew lourie",
+  "wood lawrence" = "lawrence wood",
+  "blase nicholas" = "nicholas biase",
+  "ruzumna daniel" = "daniel ruzumna",
+  "bauman jason"  = "jason bauman",
+  "gilroy ryan"  = "ryan gilroy",
+  "hurtado christopher" = "hurtado christopher",
+  "jackson denise" = "jackson denise",
+  "roy noelle" = "noelle roy",
+  "samuel karen" = "karen samuel",
+  "samuel rachael" = "samuel rachael",
+  "edrobles"= "ed robles",
+  "ramachandran vilayanur" = "vilayanur ramachandran",
+  "hayel besher" = "hayel besher",
+  "akinsemoyin mutiu"= "mutiu akinsemoyin",
+  "tom bmalin" = "tom malin",
+  "clarke tamyka" = "tamyka clarke",
+  "todd madn"   = "todd mann",
+  "stackey plaskett" = "stacey plaskett",
+  "sandra musumed"   = "sandra musumeci",
+  "quinan" = "deborah pechet quinan",
+  "suzanne behnnger|suzanne beringer" = "suzanne behringer",
+  "suzanne bmccann" = "suzanne mccann",
+  "willie rinuner"= "willie rimmer",
+  "moskowitz bennet" = "bennet moskowitz",
+  "kaw kristine"= "kristine kaw",
+  "christine tara peterson" = "christine peterson",
+  "guzman vadesa"  = "vadesa guzman",
+  "adam antla" = "adam antia",
+  "johnson evan" = "evan johnson",
+  "steinberg richard" = "richard steinberg",
+  "erdoes mary" = "mary erdoes",
+  "alan haperin|alan halerin|alan lialperin" = "alan halperin",
+  "amanda seetwood" = "amanda sweetwood",
+  "amanda dcruz" = "amanda d'cruz",
+  "anne igeibrink|anne igelbw|anne qbigelbrink"  = "anne igelbrink",
+  "douglas attler|douglas saftler|douglas settler" = "douglas sattler",
+  "ann marie"  = "Ann Marie C Villafaña",
+  "eva dubin" = "Eva Andersson-Dubin",
+  "haig ariyan" = "haig ariyan",
+  "bellaklein|bella klein" = "Bella Klein",
+  "sowm" = "Dr. Sowmya R Thadisina",
+  "barrett. pa|paul. barrett" = "paul barrett",
+  "rich kahn|richard kahn|kahn rich" = "richard kahn",
+  "daphne cales" = "daphne cales",
+  "craig martin" = "craig martin",
+  "sultan bin sulayem" = "Sultan Ahmed bin Sulayem",
+  "vijay-a sawant" = "vijay a sawant",
+  "zbynek kozelsky" ="zbynek kozelsky",
+  "lee, dexter" = "lee dexter",
+  "stephen hanson" = "steve hanson",
+  "mathew negus" = "mathew negus",
+  "max kohlenberg" = "max kohlenberg",
+  "todd stevens" = "todd stevens",
+  "melinda roy" = "melinda roy",
+  "karin shuliak" = "karyna shuliak",
+  "anastasia pringle" = "anastasia pringle",
+  "delores rubin" = "delores rubin",
+  "andrew king" = "andrew king",
+  "doug schoettle" = "doug schoettle",
+  "kyle reavis" = "kyle reavis",
+  "jay lipman" = "jay lipman",
+  "diego galan" = "diego galan",
+  "firdaus madiar" = "firdaus madiar",
+  "michael glidden" = "michael glidden",
+  "tom sze" = "tom sze",
+  "keith buckholz" = "keith buchholz",
+  "soon yi" = "Soon-Yi Previn",
+  "rivas, elyanna" = "Elyanna Rivas",
+  "prabhuling" = "Prabhuling Chandrashekar Kottalagi",
+  "claudia leschuck" = "claudia leschuck",
+  "john p. woods" = "john p. woods",
+  "darlene zong" = "darlene zong",
+  "davide-a sferrazza" = "davide sferrazza",
+  "william murphy" = "william murphy",
+  "dmitri saks" = "dmitri saks",
+  "aracely sanchez" = "aracely sanchez",
+  "kathy ruemmler" = "Kathryn Ruemmler",
+  "vaishali" = "Vaishali Mehta",
+  "yoonsun chung" = "yoonsun chung",
+  "manikandan muralidharan" = "manikandan muralidharan",
+  "matt glassman" = "matt glassman",
+  "roddy moore" ="roddy moore",
+  "paolo de-leon" = "paolo de leon",
+  "natalie barak" = "natalie barak",
+  "vinit sahni" = "vinit sahni",
+  "donald summer" = "donald summer",
+  "pritzker, tom" = "Thomas Pritzker",
+  "lawrence h. summers" = "larry summers",
+  "vijay paul" = "vijay paul",
+  "alastair mackinlay" = "alastair mackinlay",
+  "wayne salit" = "wayne salit",
+  "richard d'agostino" = "richard d'agostino",
+  "james p. mcgee" = "james p mcgee",
+  "bamaby marsh" = "Barnaby Marsh",
+  "matthew hiltzik" = "matthew hiltzik",
+  "paul prosperi" = "paul prosperi",
+  "jean luc brunel" = "Jean-Luc Brunel",
+  "gusti agustika" = "gusti agustika",
+  "melissa koboldt" = "melissa koboldt",
+  "melissa koboldt" = "melissa koboldt",
+  "jay massar" = "jay massar",
+  "carolyn rangel" = "carolyn rangel",
+  "ting, windsor" = "windsor ting",
+  "claire brugirard" = "claire brugirard",
+  "hemant-kumar rathore" = "hemant-kumar rathore",
+  "cherie quigley" = "cherie quigley",
+  "jilla moazami" = "jilla moazami",
+  "blair hildebrand" = "blair hildebrand",
+  "erin cunningham" = "erin cunningham",
+  "saida sapieva" = "saida sapieva",
+  "jeffery edwards" = "jeffery edwards",
+  "eileen mcdowell" = "eileen mcdowell",
+  "dawn henry" = "dawn henry",
+  "nowak, martin" = "Martin Nowak",
+  "ari glass" = "ari glass",
+  "jackson, angela" = "dr angela jackson",
+  "joichi ito|joichi" = "Joi Ito",
+  "seth pariser" = "seth pariser",
+  "anshu parashar" = "anshu parashar",
+  "mayur rathod" = "mayur rathod",
+  "kosslyn" = "Stephen Kosslyn",
+  "jojo fontanilla" = "Luciano Jojo Fontanilla",
+  "mike sitrick" = "Michael S. Sitrick",
+  "ladd, molly" = "molly ladd",
+  "dairen indyke" = "Darren Indyke",
+  "amanda ens" = "amanda ens",
+  "neale attenborough" = "neale attenborough",
+  "joseph dursi" = "joseph dursi",
+  "navin-kumar pankaj" = "navin-kumar pankaj",
+  "jennifer andia" = "jennifer andia",
+  "^nina k.$" = "Nina Keita",
+  "halina laczny" = "halina laczny",
+  "jon tomlinson" = "jon tomlinson",
+  "joshua schmell" = "joshua schmell",
+  "margaux mcgrath" = "margaux mcgrath",
+  "jofin varghese" = "jofin varghese",
+  "lang, caroline" = "Caroline Lang",
+  "james henderson" = "james henderson",
+  "avantario" = "joseph avantario",
+  "sanjay mehta" = "sanjay mehta",
+  "elen capri" = "elen capri",
+  "akshay davera" = "akshay davera",
+  "andrew xu" = "andrew xu",
+  "michael ross" = "michael ross",
+  "kevin white" = "kevin white",
+  "kevin quinn" = "kevin quinn",
+  "ying-a wan" = "ying wang",
+  "warren eisen" = "warren eisenstein",
+  "yvonne berger" = "yvonne berger",
+  "h.k.h. kronprinsessen|h.k.h.|kronprinsessen" = "Crown Princess Mette-Marit",
+  "morits skaugen" = "Morits Skaugen Jr",
+  "john castrucci" = "john castrucci",
+  "justin dillon" = "justin dillon",
+  "rebecca drescher" = "rebecca drescher",
+  "acosta, alex|acosta alex|alex acosta" = "Alexander Acosta",
+  "maxim churkin" = "maxim churkin",
+  "kevin ouvre" = "kevin ouvre",
+  "mccaffrey, carlyn" = "Carlyn S McCaffrey",
+  "surendra singh" = "surendra singh",
+  "shivani kacholia" = "shivani kacholia",
+  "courteney b fornal" = "courteney b fornal",
+  "fanny pasquier" = "fanny pasquier",
+  "sloman, jeff" = "Jeffrey H. Sloman",
+  "da silva" = "Reinaldo Avila da Silva",
+  "dan yih" = "daniel yih",
+  "gary press" = "gary press",
+  "bloom, suzanne" = "Suzanne Jaffe Bloom",
+  "amanda skarbnik" = "amanda skarbnik",
+  "menvin dela cruz" = "Merwin de la Cruz",
+  "sagar-a valecha" = "sagar a valecha",
+  "amber davis" = "amber davis",
+  "stoddart, allison" = "allison stoddart",
+  "ann rodri.uez" = "Ann Rodriguez",
+  "leo loking" = "leo loking",
+  "allen s chen|chen, allen" = "allen s chen",
+  "diana canter" = "diana canter",
+  "haakon gundersen" = "Haakon Gundersen",
+  "steven kochevar|kochevar, steven" = "steven kochevar",
+  "martin b. o'connor" = "martin b o'connor",
+  "russell hernandez" = "russell hernandez",
+  "derek johnson" = "derek johnson",
+  "marc dober" = "marc dober",
+  "allison yorke" = "allison yorke",
+  "walter kemp" = "walter kemp",
+  "kumar sambhav" = "Kumar Sambhav Shrivastava",
+  "rosa da silva" = "rosa da silva",
+  "komal shahani" = "komal shahani",
+  "lupolover" = "anna sofiya lupolover",
+  "l n fontanilla" = "Lynn Fontanilla",
+  "ted waitt" = "ted waitt",
+  "bob anderson|sob anderson" = "bob anderson",
+  "hildegarde berrios" = "hildegarde berrios",
+  "melisa venegas" = "melisa venegas",
+  "marc lande|lande. marc" = "marc lande|lande, mark",
+  "nelson, michael" = "michael nelson",
+  "srikanta gouda" = "srikanta gouda",
+  "vincent pisegna" = "vincent pisegna",
+  "adrian de-nicola" = "adrian de nicola",
+  "diana chomsky" = "diana chomsky",
+  "ken starr" = "kenneth star",
+  "peter fenwick" = "peter fenwick",
+  "andres fernandez" = "andres fernandez",
+  "erin pepper" = "erin pepper",
+  "mikyeong" = "Mikyeong Lee",
+  "igala joseph" = "igala joseph",
+  "kareen johnson" = "kareen johnson",
+  "peter mahler" = "peter mahler",
+  "kumar, b.b." =  "B B Kumar",
+  "gary anzalone" = "gary anzalone",
+  "halperin. alan|alan halperin|alan s halperin" = "alan halperin",
+  "howie w. muchnick" = "Howard Muchnick",
+  "ken holmes" = "ken holmes",
+  "rita shteynberg" = "rita shteynberg",
+  "zia memon" = "zia memon",
+  "christopher e. knight" = "christopher e knight",
+  "kimberly feierstein" = "kimberly feierstein",
+  "robert aquadro" = "robert aquadro",
+  "rodney macelus" = "rodney macelus",
+  "lain macara" = "lain macara",
+  "natalie french" = "natalie french",
+  "joyce tsoi" = "joyce tsoi",
+  "kathryn magagna" = "kathryn magagna",
+  "nadean novogratz" = "nadean novogratz",
+  "rosalyn fontanilla" = "rosalyn fontanilla",
+  ".ohnson, evan" = "evan k johnson",
+  "rishabh sharma" = "Rishab Rikhiram Sharma",
+  "ippolito" = "kristin ippolito",
+  "mandel, michael" = "michael mandel",
+  "nelson, justin d" = "justin d nelson",
+  "moyne, parvin" = "parvin daphne moyne",
+  "thomas ororke" = "thomas ororke",
+  "shkreli, juliana" = "juliana shkreli",
+  "bill hague" = "william hague",
+  "balerina simona" = "balerina simona",
+  "lisa-m ramos" = "lisa m ramos",
+  "mcgorty, glen" = "Glen Mcgorty",
+  "tarek elsayed" = "tarek el sayed",
+  "jeffrey brodsky|jeff brodsky" = "jeffrey brodsky",
+  "garrison, frank" = "frank garrison",
+  "weinstein, marc" = "marc weinstein",
+  "isabel-a gonzalez" = "isabel a gonzalez",
+  "prashant mahendru" = "prashant mahendru",
+  "ankit-kumar sharma" = "ankit kumar sharma",
+  "manish-m gupta" = "manish m gupta",
+  "david.stem|david. stem" = "david stem",
+  "robert lawrence kuhn" = "robert kuhn",
+  "selana p" = "Svetlana Pozhidaeva",
+  "robert d. critton jr." = "robert d critton jr",
+  "gene landy" = "eugene landy",
+  "troy-d williams" = "troy-d williams",
+  "daniel-e kaiser" = "daniel e kaiser",
+  "senior, robert" = "robert senior",
+  "matthew ()connor|matthew ..connor" = "Matthew O'Connor",
+  "van den broek" = "Philippe Vandenbroeck",
+  "teodorani eduardo" = "eduardo teodorani",
+  "colom, olivier" = "Olivier Colom",
+  "terje rod-larsen" = "terje rod-larsen",
+  "ehbarak" = "Ehud Barak",
+  "mukamal, thomas" = "thomas mukamal"
+))
+```
+
+---
+
+# 8  Configuration: Manual Additions (dont use)
+
+Edit after reviewing Section 14 output, then re-render.
+
+```{r manual-additions}
+#| label: manual-additions
+
+manual_add_to_cleannames <- unique(c())
+
+manual_add_to_badnames <- c("american express travel",  "andrew l.", "sarah k", "alireza ittihadieh")
+```
+
+---
+
+# 9  Apply Manual Additions (doesnt do nada now)
+
+```{r apply-manual}
+#| label: apply-manual
+
+if (length(manual_add_to_cleannames) > 0) {
+  CleanedNames <- bind_rows(
+    CleanedNames |> select(node),
+    tibble(node = str_to_lower(manual_add_to_cleannames))
+  ) |>
+    distinct() |>
+    filter(str_detect(node, " ")) |>
+    arrange(node) |>
+    mutate(index = row_number())
+  clean_names_vec <- CleanedNames$node
+  cat("Added", length(manual_add_to_cleannames),
+      "manual names. CleanedNames:", nrow(CleanedNames), "\n")
+}
+
+if (length(manual_add_to_badnames) > 0) {
+  BadNames <- c(BadNames, manual_add_to_badnames)
+}
+```
+
+---
+
+# 10  Helper Functions
+
+```{r functions}
+#| label: functions
+
+is_bad_name_vec <- function(names, bad_names_vec) {
+  if (length(bad_names_vec) == 0) return(rep(FALSE, length(names)))
+  pat <- paste0("(", paste(str_escape(str_to_lower(bad_names_vec)), collapse = "|"), ")")
+  str_detect(str_to_lower(names), regex(pat, ignore_case = TRUE))
+}
+
+clean_name_field <- function(x) {
+  x |>
+     str_replace_all("\u00a0", " ") |> 
+    str_replace_all('["\u201c\u201d]?([^<"]+?)["\u201c\u201d]?\\s*<[^>]+>', "\\1") |> 
+    str_remove_all("\\s*\\[mailto[^\\]]*\\]") |>
+    str_remove_all("\\b[A-Za-z0-9._%+=-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b") |>
+    str_remove_all("<[^>]*>") |>
+    str_remove_all("\\s*\\([^)]{1,20}\\)\\s*$") |>
+    str_remove_all('^["\'\u201c\u201d\u2018\u2019\\s]+|["\'\u201c\u201d\u2018\u2019,\\s]+$') |>
+    str_remove_all("[<>]+") |> 
+    str_squish()
+}
+
+
+is_garbage_vec <- function(names, patterns) {
+  if (length(patterns) == 0) return(rep(FALSE, length(names)))
+  pat <- paste0("(", paste(patterns, collapse = "|"), ")")
+  str_detect(str_to_lower(names), regex(pat, ignore_case = TRUE))
+}
+
+detect_inverted_vec <- function(names, first_names_vec) {
+  map_lgl(names, function(name) {
+    words <- str_split(str_to_lower(str_trim(name)), "\\s+")[[1]]
+    length(words) == 2 && words[2] %in% first_names_vec
+  })
+}
+
+fix_inverted_vec <- function(names) {
+  map_chr(names, function(name) {
+    words <- str_split(str_trim(name), "\\s+")[[1]]
+    if (length(words) == 2)
+      paste(str_to_lower(words[2]), str_to_lower(words[1]))
+    else
+      str_to_lower(name)
+  })
+}
+
+collapse_names_vec <- function(messy_names, clean_names_vec) {
+  sorted_clean <- clean_names_vec[order(nchar(clean_names_vec), decreasing = TRUE)]
+  result       <- rep(NA_character_, length(messy_names))
+  messy_lower  <- str_to_lower(messy_names)
+  for (clean in sorted_clean) {
+    pat     <- paste0("\\b", str_to_lower(clean), "\\b")
+    matches <- str_detect(messy_lower, regex(pat, ignore_case = TRUE))
+    result[matches & is.na(result)] <- clean
+  }
+  result
+}
+
+collapse_middle_initial_vec <- function(messy_names, clean_names_vec) {
+  result      <- rep(NA_character_, length(messy_names))
+  messy_lower <- str_to_lower(messy_names)
+  for (i in seq_along(messy_lower)) {
+    words <- str_split(messy_lower[i], "\\s+")[[1]]
+    if (length(words) == 3 && nchar(words[2]) <= 2) {
+      candidate <- paste(words[1], words[3])
+      if (candidate %in% clean_names_vec) result[i] <- candidate
+    }
+  }
+  result
+}
+
+match_reversed_names_vec <- function(names, clean_names_vec) {
+  result      <- rep(NA_character_, length(names))
+  names_lower <- str_to_lower(str_trim(names))
+  clean_lower <- str_to_lower(clean_names_vec)
+
+  for (i in seq_along(names_lower)) {
+    words <- str_split(names_lower[i], "\\s+")[[1]]
+
+    if (length(words) == 2) {
+      m <- match(paste(words[2], words[1]), clean_lower)
+      if (!is.na(m)) { result[i] <- clean_names_vec[m]; next }
+      m <- match(paste(words[1], words[2]), clean_lower)
+      if (!is.na(m)) result[i] <- clean_names_vec[m]
+
+    } else if (length(words) == 3) {
+      m <- match(paste(words[3], words[2], words[1]), clean_lower)
+      if (!is.na(m)) { result[i] <- clean_names_vec[m]; next }
+      m <- match(paste(words[1], words[2], words[3]), clean_lower)
+      if (!is.na(m)) result[i] <- clean_names_vec[m]
+    }
+  }
+  result
+}
+
+fuzzy_match_names_vec <- function(names, clean_names_vec,
+                                   method = "jw", threshold = 0.88) {
+  result      <- rep(NA_character_, length(names))
+  names_lower <- str_to_lower(str_trim(names))
+  clean_lower <- str_to_lower(clean_names_vec)
+  for (i in seq_along(names_lower)) {
+    name <- names_lower[i]
+    if (is.na(name) || name == "" || nchar(name) < 5) next
+    sims   <- 1 - stringdist::stringdist(name, clean_lower, method = "jw")
+    best_i <- which.max(sims)
+    if (sims[best_i] >= threshold) result[i] <- clean_names_vec[best_i]
+  }
+  result
+}
+
+apply_collapse_patterns_vec <- function(names, patterns) {
+  if (length(patterns) == 0) return(rep(NA_character_, length(names)))
+  result      <- rep(NA_character_, length(names))
+  names_lower <- str_to_lower(str_trim(names))
+  for (i in seq_along(patterns)) {
+    matches <- str_detect(names_lower,
+                          regex(names(patterns)[i], ignore_case = TRUE))
+    result[matches & is.na(result)] <- patterns[i]
+  }
+  result
+}
+
+parse_email_dates <- function(x) {
+
+  #Pre-cleaning 
+  x0 <- x
+  x0 <- str_remove_all(x0, '^["\']|["\']$')
+  x0 <- str_remove(x0,     "^[A-Za-z]+day,\\s*")
+  x0 <- str_remove(x0,     "^[A-Za-z]{2,4},\\s*")
+  x0 <- str_replace(x0,    "\\s+at\\s+", " ")
+  x0 <- str_replace(x0,    "(\\d{4})(\\d{1,2}:\\d{2})", "\\1 \\2")
+  x0 <- str_remove(x0,     "\\s*NA\\s*$")
+  x0 <- str_remove(x0,     "\\s*\\(.*\\)\\s*$")
+  x0 <- str_trim(x0)
+
+  # Standard + Unix formats
+  result <- suppressWarnings(parse_date_time(x0,
+    orders = c("dbyHMSz", "dbyHMS", "dby",
+               "bdYHMSz", "bdYHMS", "bdY",
+               "YmdHMSz", "YmdHMS", "Ymd",
+               "mdYHMS",  "mdY",
+               "dmYHMS",  "dmY",
+               "abdHMSY", "abdY"),
+    quiet = TRUE))
+
+  failed <- is.na(result)
+  if (any(failed)) result[failed] <- suppressWarnings(mdy_hms(x0[failed]))
+  failed <- is.na(result)
+  if (any(failed)) result[failed] <- suppressWarnings(mdy_hm(x0[failed]))
+  failed <- is.na(result)
+  if (any(failed)) result[failed] <- suppressWarnings(mdy(x0[failed]))
+
+  # OCR crrection then reparse
+  failed <- is.na(result)
+  if (any(failed)) {
+    x2 <- x0[failed]
+    x2 <- str_replace_all(x2, "\\bNoy\\b",                    "Nov")
+    x2 <- str_replace_all(x2, "I['\\s]?M\\b",                 "PM")
+    x2 <- str_replace_all(x2, "(?<=[0-9])O(?=[0-9])",         "0")
+    x2 <- str_replace_all(x2, "(?<=[0-9])I(?=[0-9])",         "1")
+    x2 <- str_replace_all(x2, "(?<=[A-Za-z\\s])I(?=[0-9])",   "1")
+    x2 <- str_remove(x2,      "\\s*[+-][A-Z0-9)]{3,}$")
+    x2 <- str_trim(x2)
+
+    r2 <- suppressWarnings(parse_date_time(x2,
+      orders = c("dbyHMSz", "dbyHMS", "dby",
+                 "bdYHMSz", "bdYHMS", "bdY",
+                 "YmdHMSz", "YmdHMS", "Ymd",
+                 "mdYHMS",  "mdY",
+                 "dmYHMS",  "dmY",
+                 "abdHMSY", "abdY"),
+      quiet = TRUE))
+
+    if (any(is.na(r2))) r2[is.na(r2)] <- suppressWarnings(mdy_hms(x2[is.na(r2)]))
+    if (any(is.na(r2))) r2[is.na(r2)] <- suppressWarnings(mdy_hm(x2[is.na(r2)]))
+    if (any(is.na(r2))) r2[is.na(r2)] <- suppressWarnings(mdy(x2[is.na(r2)]))
+
+    result[failed] <- r2
+  }
+
+  # Year extraction 
+  failed <- is.na(result)
+  if (any(failed)) {
+    raw      <- x[failed]
+    yr       <- str_extract(raw, "\\b(199[0-9]|20[0-2][0-9])\\b")
+
+    no_yr    <- is.na(yr)
+    if (any(no_yr)) {
+      raw_fixed        <- str_replace_all(raw[no_yr], "[Ol]", "0")
+      raw_fixed        <- str_replace_all(raw_fixed,  "I",    "1")
+      yr[no_yr]        <- str_extract(raw_fixed, "\\b(199[0-9]|20[0-2][0-9])\\b")
+    }
+
+    result[failed] <- suppressWarnings(ymd(paste0(yr, "-01-01")))
+  }
+
+  as.Date(result)
+}
+
+
+
+
+# console helpers
+check_similar <- function(candidate, max_results = 10) {
+  words <- str_split(str_to_lower(candidate), "\\s+")[[1]]
+  CleanedNames |>
+    filter(str_detect(node, words[1]) | str_detect(node, words[length(words)])) |>
+    head(max_results)
+}
+
+triage_name <- function(name_to_check, unresolved_df) {
+  cat("Name:", name_to_check, "\n")
+  freq <- unresolved_df |> filter(node == name_to_check) |> pull(n)
+  cat("Frequency:", if (length(freq) > 0) freq else "not in unresolved", "\n\n")
+  similar <- check_similar(name_to_check)
+  if (nrow(similar) > 0) { cat("Similar CleanNames:\n"); print(similar) }
+  else cat("No similar CleanNames found.\n")
+}
+```
+
+---
+
+# 11  Parse Raw Headers -> Long Edgelist
+
+```{r parse-edges}
+#| label: parse-edges
+
+make_edge_type <- function(df, recipient_col, type_label) {
+  df |>
+    select(email_from, date, all_of(recipient_col)) |>
+    rename(recipients_raw = all_of(recipient_col)) |>
+    filter(!is.na(email_from),     email_from     != "") |>
+    filter(!is.na(recipients_raw), recipients_raw != "") |>
+    mutate(
+      sender     = clean_name_field(email_from) |>
+                     iconv(to = "UTF-8", sub = " ") |> str_to_lower() |> str_trim() |> str_squish(),
+      recipients = str_split(recipients_raw, "[,;]")
+    ) |>
+    unnest(cols = recipients) |>
+    mutate(
+      receiver  = clean_name_field(recipients) |>
+                    iconv(to = "UTF-8", sub = " ") |> str_to_lower() |> str_trim() |> str_squish(),
+      edge_type = type_label
+    ) |>
+    filter(receiver != "", sender != receiver) |>
+    select(sender, receiver, edge_type, date)
+}
+
+Edges_raw <- bind_rows(
+  make_edge_type(RawData, "email_to",  "to"),
+  make_edge_type(RawData, "email_cc",  "cc"),
+  make_edge_type(RawData, "email_bcc", "bcc")
+) |>
+  mutate(
+    date_parsed = parse_email_dates(date),
+    year        = year(date_parsed)
+  )
+
+cat("Total raw edges     :", nrow(Edges_raw),                       "\n")
+cat("Date parse failures :", sum(is.na(Edges_raw$date_parsed)),      "\n")
+cat("Year range          :", min(Edges_raw$year, na.rm = TRUE), "–",
+                             max(Edges_raw$year, na.rm = TRUE),      "\n")
+cat("Edges by type:\n")
+count(Edges_raw, edge_type) |> print()
+```
+
+
+
+# 12  Extract Unique Names
+
+```{r all-names}
+#| label: all-names
+
+AllNames <- bind_rows(
+  Edges_raw |> select(node = sender),
+  Edges_raw |> select(node = receiver)
+) |>
+  mutate(node = iconv(node, to = "UTF-8", sub = " ") |>
+           str_replace_all("\u00a0", " ") |>
+           str_to_lower() |>
+           str_trim() |>
+           str_squish()) |>
+  filter(!is.na(node), node != "") |>
+  filter(str_detect(node, " ")) |>
+  filter(!is_bad_name_vec(node, BadNames)) |>
+  count(node, sort = TRUE)
+
+cat("Unique names (after bad-name filter):", nrow(AllNames), "\n")
+cat("Total occurrences                    :", sum(AllNames$n),  "\n")
+```
+
+
+
+# 13  Name Resolution (Multi Pass)
+
+```{r resolution}
+#| label: resolution
+
+AllNames_processed <- AllNames |>
+  mutate(
+    is_clean = node %in% clean_names_vec,
+
+    collapse_substr = if_else(
+      is_clean, node,
+      collapse_names_vec(node, clean_names_vec)
+    ),
+    collapse_middle = if_else(
+      is.na(collapse_substr) & !is_clean,
+      collapse_middle_initial_vec(node, clean_names_vec),
+      NA_character_
+    ),
+    collapse_reversed = if_else(
+      is.na(collapse_substr) & is.na(collapse_middle) & !is_clean,
+      match_reversed_names_vec(node, clean_names_vec),
+      NA_character_
+    ),
+    collapse_fuzzy = if_else(
+      run_fuzzy &
+        is.na(collapse_substr) & is.na(collapse_middle) &
+        is.na(collapse_reversed) & !is_clean,
+      fuzzy_match_names_vec(node, clean_names_vec, threshold = fuzzy_threshold),
+      NA_character_
+    ),
+    collapse_pattern = if_else(
+      is.na(collapse_substr) & is.na(collapse_middle) &
+        is.na(collapse_reversed) & is.na(collapse_fuzzy) & !is_clean,
+      apply_collapse_patterns_vec(node, collapse_patterns),
+      NA_character_
+    ),
+
+    resolved = case_when(
+      is_clean                  ~ node,
+      !is.na(collapse_substr)   ~ collapse_substr,
+      !is.na(collapse_middle)   ~ collapse_middle,
+      !is.na(collapse_reversed) ~ collapse_reversed,
+      !is.na(collapse_fuzzy)    ~ collapse_fuzzy,
+      !is.na(collapse_pattern)  ~ collapse_pattern,
+      TRUE                      ~ NA_character_
+    ),
+    status = case_when(
+      is_clean                  ~ "already_clean",
+      !is.na(collapse_substr)   ~ "collapsed_substr",
+      !is.na(collapse_middle)   ~ "collapsed_middle",
+      !is.na(collapse_reversed) ~ "collapsed_reversed",
+      !is.na(collapse_fuzzy)    ~ "collapsed_fuzzy",
+      !is.na(collapse_pattern)  ~ "collapsed_pattern",
+      TRUE                      ~ "unresolved"
+    )
+  )
+
+cat("\nResolution summary:\n")
+AllNames_processed |>
+  group_by(status) |>
+  summarise(distinct_names = n(), total_occurrences = sum(n), .groups = "drop") |>
+  mutate(pct_occurrences = round(total_occurrences / sum(total_occurrences) * 100, 2)) |>
+  arrange(desc(total_occurrences)) |>
+  print()
+```
+
+---
+
+# 14  Review Unresolved Names
+
+Review the three tables below. Update Sections 7–8 and re-render.
+
+```{r unresolved-summary}
+#| label: unresolved-summary
+unresolved <- AllNames_processed |>
+  filter(status == "unresolved") |>
+  arrange(desc(n))
+cat("Unresolved distinct names   :", nrow(unresolved),  "\n")
+cat("Unresolved total occurrences:", sum(unresolved$n), "\n")
+```
+
+```{r auto-categorize}
+#| label: auto-categorize
+unresolved_categorized <- unresolved |>
+  mutate(
+    is_garbage  = is_garbage_vec(node, garbage_patterns_regex),
+    is_inverted = detect_inverted_vec(node, common_first_names),
+    fixed_name  = if_else(is_inverted, fix_inverted_vec(node), NA_character_),
+    category    = case_when(
+      is_garbage  ~ "garbage",
+      is_inverted ~ "inverted",
+      TRUE        ~ "review"
+    )
+  )
+cat("\nAuto-categorization:\n")
+unresolved_categorized |>
+  group_by(category) |>
+  summarise(distinct = n(), occurrences = sum(n), .groups = "drop") |>
+  print()
+```
+
+```{r show-inverted}
+#| label: show-inverted
+inverted_names <- unresolved_categorized |>
+  filter(category == "inverted") |>
+  select(original = node, fixed = fixed_name, n) |>
+  arrange(desc(n))
+cat("\nInverted names detected (", nrow(inverted_names), "):\n")
+print(inverted_names, n = 50)
+```
+
+```{r show-garbage}
+#| label: show-garbage
+garbage_names <- unresolved_categorized |>
+  filter(category == "garbage") |>
+  select(node, n) |>
+  arrange(desc(n))
+cat("\nGarbage names (", nrow(garbage_names), "):\n")
+print(garbage_names, n = 50)
+```
+
+```{r show-review}
+#| label: show-review
+needs_review <- unresolved_categorized |>
+  filter(category == "review") |>
+  select(node, n) |>
+  arrange(desc(n))
+cat("\nNeeds manual review (", nrow(needs_review), "):\n")
+print(needs_review, n = 100)
+```
+
+```{r export-review}
+#| label: export-review
+unresolved_categorized |>
+  select(node, n, category, fixed_name) |>
+  mutate(decision = "", canonical = "", notes = "") |>
+  write_csv("unresolved_review.csv")
+
+cat("Exported → unresolved_review.csv\n")
+```
+
+
+
+
+
+# 15  Build Cleaned Edgelist
+
+```{r build-lookup}
+#| label: build-lookup
+
+name_lookup <- AllNames_processed |>
+  filter(!is.na(resolved)) |>
+  select(original = node, canonical = resolved)
+
+# Directly map detected inversions
+if (add_inverted && nrow(inverted_names) > 0) {
+  inverted_lookup <- inverted_names |>
+    filter(fixed %in% clean_names_vec) |>
+    select(original, canonical = fixed)
+  name_lookup <- bind_rows(name_lookup, inverted_lookup) |>
+    distinct(original, .keep_all = TRUE)
+}
+
+cat("Lookup table entries:", nrow(name_lookup), "\n")
+```
+
+```{r apply-lookup}
+#| label: apply-lookup
+
+Edges_cleaned <- Edges_raw |>
+  left_join(name_lookup, by = c("sender"   = "original")) |> rename(sender_clean   = canonical) |>
+  left_join(name_lookup, by = c("receiver" = "original")) |> rename(receiver_clean = canonical) |>
+  mutate(
+    sender_clean   = coalesce(sender_clean,   sender),
+    receiver_clean = coalesce(receiver_clean, receiver)
+  )
+
+total <- nrow(Edges_cleaned)
+s_res <- sum(Edges_cleaned$sender_clean   %in% clean_names_vec)
+r_res <- sum(Edges_cleaned$receiver_clean %in% clean_names_vec)
+both  <- sum(Edges_cleaned$sender_clean   %in% clean_names_vec &
+             Edges_cleaned$receiver_clean %in% clean_names_vec)
+
+cat("\nEdge resolution stats:\n")
+cat("  Senders resolved  :", s_res, "/", total, sprintf("(%.2f%%)\n", s_res / total * 100))
+cat("  Receivers resolved:", r_res, "/", total, sprintf("(%.2f%%)\n", r_res / total * 100))
+cat("  Both resolved     :", both,  "/", total, sprintf("(%.2f%%)\n", both  / total * 100))
+```
+
+```{r strict-edgelist}
+#| label: strict-edgelist
+
+Edges_strict <- Edges_cleaned |>
+  filter(
+    sender_clean   %in% clean_names_vec,
+    receiver_clean %in% clean_names_vec,
+    !is.na(year),
+    year %in% IntYears
+  )
+
+Edges_strict |>
+  select(sender = sender_clean, receiver = receiver_clean,
+         edge_type, date = date_parsed, year) |>
+  write_csv(path_strict_headers)
+
+cat("Strict edges saved:", nrow(Edges_strict), "rows →", path_strict_headers, "\n")
+```
+```{r}
+#| label: year-diagnostics
+
+#  What happened to raw edges by year
+cat("── Raw edge disposition by year ──────────────────────────\n")
+Edges_raw |>
+  mutate(bucket = case_when(
+    is.na(year)            ~ "① NA  (date parse failed)",
+    year < min(IntYears)   ~ paste0("② Pre-", min(IntYears), " (year = ", year, ")"),
+    year > max(IntYears)   ~ paste0("③ Post-", max(IntYears), " (year = ", year, ")"),
+    TRUE                   ~ "④ In range"
+  )) |>
+  count(bucket, sort = FALSE) |>
+  mutate(pct = round(n / nrow(Edges_raw) * 100, 1)) |>
+  print(n = Inf)
+
+# Sample of date strings that failed to parse 
+cat("\n── Sample of unparsed date strings ───────────────────────\n")
+Edges_raw |>
+  filter(is.na(date_parsed), !is.na(date), date != "") |>
+  pull(date) |>
+  unique() |>
+  head(30) |>
+  print()
+
+#Per-year: raw in-range edges vs strict edges vs rate
+cat("\n── Per-year edge retention ────────────────────────────────\n")
+raw_in_range <- Edges_raw |>
+  filter(!is.na(year), year %in% IntYears) |>
+  count(year, name = "n_raw")
+
+strict_counts <- Edges_strict |>
+  count(year, name = "n_strict")
+
+resolution_by_year <- tibble(year = IntYears) |>
+  left_join(raw_in_range,   by = "year") |>
+  left_join(strict_counts,  by = "year") |>
+  replace_na(list(n_raw = 0L, n_strict = 0L)) |>
+  mutate(
+    n_dropped   = n_raw - n_strict,
+    pct_kept    = if_else(n_raw > 0, round(n_strict / n_raw * 100, 1), NA_real_)
+  )
+
+print(resolution_by_year, n = Inf)
+
+# Flag thin years
+cat("\n── Years with < 50 strict edges (treat with caution) ─────\n")
+resolution_by_year |>
+  filter(n_strict < 50) |>
+  print()
+```
+
+---
+
+# 16  Build Network Objects
+
+```{r index-edges}
+#| label: index-edges
+ever_active <- union(
+  unique(Edges_strict$sender_clean),
+  unique(Edges_strict$receiver_clean)
+)
+
+n_dropped <- nrow(CleanedNames) - sum(CleanedNames$node %in% ever_active)
+
+CleanedNames <- CleanedNames |>
+  filter(node %in% ever_active) |>
+  arrange(node) |>
+  mutate(index = row_number())   # re-index after filtering (We forgot to do this the first time. This is why the original model was degenerating)
+
+clean_names_vec <- CleanedNames$node
+
+cat("Nodes in CleanNames        :", nrow(CleanedNames) + n_dropped, "\n")
+cat("Never-active nodes dropped :", n_dropped,                       "\n")
+cat("Network dimensions         :", nrow(CleanedNames),              "\n")
+
+
+
+dimensions <- nrow(CleanedNames)
+node_names <- CleanedNames$node
+node_index <- CleanedNames |> select(node, index)
+
+Edges_indexed <- Edges_strict |>
+  left_join(node_index, by = c("sender_clean"   = "node")) |> rename(from = index) |>
+  left_join(node_index, by = c("receiver_clean" = "node")) |> rename(to   = index)
+
+write_csv(Edges_strict, file = "EdgeList.csv")
+
+stopifnot(!any(is.na(Edges_indexed$from)), !any(is.na(Edges_indexed$to)))
+
+active_nodes_by_year <- setNames(
+  lapply(IntYears, function(y) {
+    temp <- Edges_indexed |> filter(year == y)
+    unique(c(temp$from, temp$to))
+  }),
+  IntYears
+)
+```
+
+```{r nodelist}
+#| label: nodelist
+
+NodeList <- CleanedNames |>
+  crossing(year = IntYears) |>
+  arrange(year, index) |>
+  left_join(node_attrs |> select(node, sex), by = "node") |>
+  mutate(
+    active = map2_lgl(index, year,
+               ~ .x %in% active_nodes_by_year[[as.character(.y)]])
+  )
+
+write_csv(NodeList, path_nodelist)
+cat("NodeList saved:", nrow(NodeList), "rows →", path_nodelist, "\n")
+cat("Nodes with sex coded:",
+    sum(!is.na(unique(NodeList[, c("node","sex")])$sex)), "/", nrow(CleanedNames), "\n")
+
+make_cov_list <- function(var) {
+  lapply(IntYears, function(y)
+    NodeList |> filter(year == y) |> arrange(index) |> pull(.data[[var]]))
+}
+
+active_list <- make_cov_list("active")
+sex_list    <- make_cov_list("sex")
+```
+
+```{r build-networks}
+#| label: build-networks
+
+net_list <- setNames(
+  lapply(seq_along(IntYears), function(i) {
+    y      <- IntYears[i]
+    active <- active_nodes_by_year[[as.character(y)]]
+    temp   <- Edges_indexed |> filter(year == y)
+
+    # 1 = any email sent, regardless of type
+    mat <- matrix(NA_real_, nrow = dimensions, ncol = dimensions,
+                  dimnames = list(node_names, node_names))
+    mat[active, active] <- 0
+    if (nrow(temp) > 0) {
+      bin <- temp |> distinct(from, to)
+      mat[cbind(bin$from, bin$to)] <- 1
+    }
+    mat[is.na(mat)] <- 0   # network() cannot handle NA
+
+    net <- network(mat, directed = TRUE)
+
+    # Vertex attributes
+    set.vertex.attribute(net, "vertex.names", node_names)
+    set.vertex.attribute(net, "active",       active_list[[i]])
+    set.vertex.attribute(net, "sex",          sex_list[[i]])
+
+    # ── Edge attributes ───────────────────────────────────────────────────────
+    if (network.edgecount(net) > 0 && nrow(temp) > 0) {
+      edge_counts <- temp |>
+        group_by(from, to) |>
+        summarise(
+          weight = n(),
+          n_to   = sum(edge_type == "to"),
+          n_cc   = sum(edge_type == "cc"),
+          n_bcc  = sum(edge_type == "bcc"),
+          .groups = "drop"
+        )
+
+      el        <- as.data.frame(as.edgelist(net))
+      names(el) <- c("from", "to")
+      el_att    <- left_join(el, edge_counts, by = c("from", "to"))
+
+      set.edge.attribute(net, "weight", el_att$weight)
+      set.edge.attribute(net, "n_to",   el_att$n_to)
+      set.edge.attribute(net, "n_cc",   el_att$n_cc)
+      set.edge.attribute(net, "n_bcc",  el_att$n_bcc)
+    }
+
+    net
+  }),
+  IntYears
+)
+```
+
+---
+
+# 17  Sanity Checks
+
+```{r sanity}
+#| label: sanity
+
+tibble(
+  year         = IntYears,
+  network_size = sapply(net_list, network.size),
+  edges        = sapply(net_list, network.edgecount),
+  active_nodes = sapply(active_nodes_by_year, length)
+) |> print(n = Inf)
+
+cat("\nVertex attributes (2010):", list.vertex.attributes(net_list[["2010"]]), "\n")
+cat("Edge attributes   (2010):", list.edge.attributes(net_list[["2010"]]),   "\n")
+
+# Sex coverage in the highest-activity year
+peak_year <- as.character(IntYears[which.max(sapply(active_nodes_by_year, length))])
+sex_vals  <- get.vertex.attribute(net_list[[peak_year]], "sex")
+cat("\nSex coverage in", peak_year, ":\n")
+print(table(sex_vals, useNA = "always"))
+```
+
+---
+
+# 18  Save Outputs
+
+```{r save-outputs}
+#| label: save-outputs
+
+# Network list
+saveRDS(net_list, path_net_list)
+cat("Saved net_list    →", path_net_list, "\n")
+
+# 2. Missed nodes
+missed_nodes <- AllNames_processed |>
+  filter(status == "unresolved") |>
+  select(name = node, n_occurrences = n) |>
+  arrange(desc(n_occurrences))
+
+write_csv(missed_nodes, path_missed)
+cat("Saved missed_nodes →", path_missed,
+    "(", nrow(missed_nodes), "entries)\n")
+
+# Summary 
+cat("FINAL SUMMARY\n")
+cat("  Input rows (headers.csv)   :", nrow(RawData),       "\n")
+cat("  Canonical names            :", nrow(CleanedNames),  "\n")
+cat("  Nodes with sex coded       :", sum(!is.na(node_attrs$sex)), "\n")
+cat("  Raw edges (all types)      :", nrow(Edges_raw),      "\n")
+cat("  Strict edges               :", nrow(Edges_strict),   "\n")
+cat("  Network years              :", paste(range(IntYears), collapse = "–"), "\n")
+cat("  Network dimensions         :", dimensions,            "\n")
+cat("  Missed node names          :", nrow(missed_nodes),   "\n")
+
+
+```

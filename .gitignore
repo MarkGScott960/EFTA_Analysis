@@ -1,0 +1,75 @@
+# =============================================================================
+# EFTA_Analysis .gitignore
+# Repo is private (group only), but raw/large/derived data still stays out.
+# Force-add an exception with: git add -f <path>
+# =============================================================================
+
+# --- Raw DOJ release (approx. 1.38M PDFs; lives in C:\Users\markg\DOJ_Emails) ---
+*.pdf
+Data_Set_*/
+epstein_data/
+
+# --- Model weights (Mask R-CNN) ---
+*.pth
+weights/
+
+# --- Pipeline run outputs (regenerate from code) ---
+EmailExtract/
+Pull_*/
+test_output/
+diagnostic_*/
+*.log
+progress.log
+errors.log
+
+# --- Derived R objects (regenerate; compute/render separation) ---
+*.rds
+*.RData
+*.rda
+
+# --- Private name keys (anonymization lookups never go in git) ---
+*key*.csv
+*_key.*
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# --- R / RStudio / Quarto ---
+.Rhistory
+.Rproj.user/
+.quarto/
+_freeze/
+*_files/
+*_cache/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+
+# --- Temporary file-finding inventory ---
+_wsl_inventory*.txt
+
+# --- Windows download metadata (copied from WSL as stray files) ---
+*:Zone.Identifier
+
+# --- R render/session artifacts ---
+*.rmarkdown
+.RDataTmp*
+
+# --- Email Network Analysis: regenerated pipeline data (rebuild from headers.csv) ---
+headers.csv
+HeadersFinal.csv
+EdgeList.csv
+NodeList.csv
+missed_nodes.csv
+unresolved_review.csv
+Models/
+
+# --- Frozen Fall 2026 submission archive: keep everything in it ---
+!**/fall-2026-submission/**

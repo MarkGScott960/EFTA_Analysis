@@ -1,0 +1,262 @@
+---
+title: "Project Summary"
+author: "Boaz Alkalay, Elizabeth Miller, Mark Scott"
+format: 
+  html:
+    self-contained-math: true
+    embed-resources: true
+    theme: journal
+    toc: true
+    toc-location: left
+    toc-depth: 3
+    smooth-scroll: true
+execute:
+  cache: false
+  warning: false
+  message: false
+---
+
+# Purpose of This Document
+
+The purpose of this HTML document is to provide a summary of all the code and processes we used to download and clean the Epstein email network data as well as estimating the models. We also hope this will provide as a summary of the three other files:
+
+1. **NetworkPipeline.qmd**: Processes the email header `.csv` file into a list of `network` objects fed directly into `ModelMaker.qmd`.
+   - Note that this takes several hours to run.
+2. **ModelMaker.qmd**: Estimates and evaluates several nested btergm models.
+   - Note that chunks with `eval: false` are ran once in the consol, the output saved as `.rds` files, and loaded when needed because some models take several hours to estimate.
+3. **Visualizations.qmd**: Produces network plots, density charts, and formatted tables for the presentation and poster.
+
+
+# Gathering Data
+
+We will not discuss this in depth here, as we covered it in our blog posts. However as a brief overiew, we loaded the `robots.txt` page for the DOJ website and wrote a `CMD` script using the Wget Windows 10 application to download only static files (e.g. PDFs and images), avoiding any restricted or dynamic content.
+
+
+# Processing PDFs to Raw Headers
+
+Once the files had been acquired, a python script, or series of python scripts were created. First, files were ran though `EasyOCR` or `Tesseract` depending on image quality to classify into email or non-email. From there we run an implementation of Mask R-CNN to draw bounds around each detected redaction, storing the coordinates and details of said redaction. Once the redacted regions have been masked we run OCR again to get the body text, names of senders, receivers, or those forwarded or included in the email chain. This enables us to calculate redaction density. There were several optional processes we built but chose not to run due to time and computational constraints. These included Name Entity Recognition(NER) as well as inferred stylometric attribution at various confidence levels. This lengthy and computationally expensive pipeline results in our raw headers(edge list) which would then need to be cleaned and verified.
+
+
+
+# From Raw Headers to a List of `network` Objects (NetworkPipeline.qmd)
+
+In an effort to work smarter rather than harder, `NetworkPipeline.qmd` is designed for iterative re-runs: adjust a configuration vector, re-render, inspect diagnostics, repeat. This mainly was done to guard against the relative ease in which regex can corrupt data. The pipeline has three major stages.
+
+## 1. Cleaning Names
+
+**Input.** The raw `headers.csv` (~1.4 M rows) contains `From`, `To`, `CC`, and `BCC` fields. These are split on commas/semicolons, email addresses and angle-bracket display names are stripped, and each cell is lowercased and normalised to Unicode. The result is a long format edgelist of `(sender, receiver)` pairs.
+
+**Canonical name list.** A hand crafted `CleanNames.csv` provides a list of individuals we know do or may appear in the network. On load it is filtered to entries containing at least one space, with system accounts and obvious non-names removed. This is necessary as some lists that we used from other sources report names that cannot be attributed to one person (e.g. "Anna" or "UK Prime Minister")
+
+**Node attributes.** Sex is assigned by merging a manual `NodeAttributes.csv` (manual coding takes priority) with predictions from the `predictrace` package, which guesses sex from a node's first name at a threshold of 0.80 probability. Nodes with no high-confidence prediction are left as `NA` and later filled with `"U"` inside the model.
+
+**Six-pass name resolution.** Each name from the raw edgelist is passed through the following
+pipeline in order, stopping at the first successful match:
+
+| Pass | Function Name | Description |
+|------|--------|-------------|
+| 1 | `already_clean` | Exact nodes in `clean_names_vec` |
+| 2 | `collapsed_substr` | Substring match - longest canonical name is kept |
+| 3 | `collapsed_middle` | Strip middle initial, match on first + last |
+| 4 | `collapsed_reversed` | Try swapping first and last name |
+| 5 | `collapsed_fuzzy` | Jaro-Winkler distance (threshold 0.88) |
+| 6 | `collapsed_pattern` | Hard-coded regex patterns |
+
+Names that pass none of the six steps are flagged `"unresolved"` and exported to `unresolved_review.csv` for manual review and addition to `collapse_patterns()` or the `CleanNames.csv`. In practice this cycle was repeated until the unresolved rate was negligible.
+
+## 2. Cleaning Dates
+
+The custom `parse_email_dates()` function handles the wide variety of date formats produced by OCR and different email clients. It works in three passes:
+
+1. **Pre-cleaning**: strip leading day of week strings, quoted characters, and trailing timezone annotations.
+2. **Multi-format parse**: `lubridate::parse_date_time()` is called with 14 format orders covering ISO 8601, US MDY, European DMY, and Unix formats.  `mdy_hms()`, `mdy_hm()`, and `mdy()` are included as fallbacks.
+3. **OCR correction + re-parse**: for strings that still fail, common OCR substitutions are corrected ("Noy" -> "Nov", digit-letter swaps such as `O` for `0`) and the format parser is run again. As a last resort, a four-digit year is extracted from the raw string and pinned to January 1 of that year (We said this is good enough as the network objects are collapsed by year). 
+
+After parsing, edges are filtered to 2000–2020. A per-year diagnostics table reports the number of raw edges, resolved edges, and percentage retained.
+
+## 3. Building the `network` Objects
+
+1. **Drop never-active nodes**: nodes in `CleanNames` that never appear in any resolved edge are removed, setting the final network dimensions.
+2. **Yearly adjacency matrices**: for each year in 2000–2020 a square matrix of dimension $N \times N$ is constructed. Active nodes receive `0` (no tie) or
+   `1` (tie present): inactive nodes receive `NA` so `btergm` correctly excludes them from likelihood calculations.
+3. **Edge attributes**: `weight`, `n_to`, `n_cc`, and `n_bcc` are stored on each edge, recording email counts and the breakdown by recipient type.
+4. **Vertex attributes**: `vertex.names`, `active` (logical), and `sex` are attached to every node in every yearly network.
+
+The finished list of 21 `network` objects is saved as `net_list.rds`.
+
+
+# Estimating & Evaluating Models (ModelMaker.qmd)
+
+## Model Nesting Strategy
+
+All models are estimated with `btergm()` on the full 2000–2020 panel. However, because `memory(lag = 1)` drops the first year, estimation runs over 2001–2020). `memory(lag = 1, type = "stability")` is present in every model as a mandatory temporal control, otherwise omitting it causes all other terms to absorb temporal persistence and renders estimates unreliable. The `active` covariate is deliberately excluded from all models because it was defined as "sent or received $\ge1$ email in that year," which is identical to having edges. The `active` node attribute was originally created as a placeholder for data and model diagnostics.
+
+Models were fit in the RStudio console with `eval: false` to avoid multi-hour render times. Each fitted object was saved with `saveRDS()` and reloaded for display. `parallel = "snow"` is disabled because it causes `serialize()` crashes with large network objects on Windows (this took us way too long to figure out).
+
+| Model | Terms added | Purpose |
+|-------|-------------|---------|
+| M1: Baseline | `edges + memory` | Temporal baseline |
+| M2: Structural | + `mutual + gwidegree + gwodegree + gwesp` | Degree heterogeneity & triadic closure |
+| M3: Nodal | + `nodeofactor / nodeifactor / nodematch("sex")` | Sex main effects & homophily |
+| M4: Temporal | + `timecov` (binary, switches at 2008) | Structural break at Epstein's 2008 plea |
+| M-Alt | Replace `gwesp` with `ctriple + ttriple` | Sensitivity check for triad specification |
+| **M-Final** | M4 terms + `nodeicov/nodeocov("constraint")`, linear `timecov` [0,1] | Full hypothesis test |
+
+GW decay is fixed at $\alpha = 0.5$ across all models. Bootstrap CIs use $R = 1000$ resamples.
+
+## Burt's Constraint
+
+Burt's structural constraint - the primary operationalisation of brokerage (H2) - is computed annually via `igraph::constraint()` after converting each `network` object to igraph format via `intergraph`. Isolated nodes (NaN) are set to 1 (maximally constrained). The constraint vector is then lagged: year $t$ receives the constraint computed from year $t-1$, so the predictor reflects prior-year brokerage position, not its current position (otherwise we are trying to predict the existing ties using the existing ties). 
+
+## Goodness of Fit
+
+Please note a full model diagnostics section can be found below.
+
+GOF is evaluated with `btergm::gof()` using `statistics = c(deg, odeg, ideg, geodesic, esp, rocpr)` and `nsim = 1000` simulated networks. The most important diagnostics are the ROC and Precision-Recall (PR) curves produced by `rocpr`: these summarise whether the fitted model correctly discriminates present from absent ties across all estimation years. High AUC-ROC and AUC-PR indicate the model reproduces the observed tie structure. Degree distributions and edgewise shared-partner counts confirm that local structural features are also recovered.
+
+# Visualizations (Visualizations.qmd)
+
+`Visualizations.qmd` produces six visualizations saved as PNG and PDF. While several plots and tables were made the most interesting are: 
+
+## Network Activity by Year
+
+A line plot of unique senders, unique receivers, and unique dyads from 2000 to 2020 was created. A dashed vertical line marks Epstein's 2008 plea agreement. The plot reveals clearly that network activity is sparse before 2008 and peaks roughly
+between 2013 and 2018, motivating the 2009–2019 estimation window used in M-Final. This also shows how the network is largely driven through new connections (increasing unique numbers of dyads) Saved as `YearPlot.png`.
+
+```{r}
+#| echo: false
+#| fig-cap: "Network activity (unique senders, receivers, and dyads) by year. Dashed line marks Epstein's 2008 plea agreement."
+knitr::include_graphics("YearPlot.png")
+```
+
+## Network Graph
+
+An aggregate network visualization using `ggraph` with the Davidson-Harel (`"dh"`) layout. Nodes represent the top 100 individuals by cumulative degree across all years. Node size scales with log(degree), node color distinguishes sex (blue = male, red = female), and Jeffrey Epstein is highlighted with a distinct shape and label. Edge opacity scales with tie weight. The top 15 nodes by degree are labelled. Saved as `NetworkPlot_Poster.png`.
+
+```{r}
+#| echo: false
+#| fig-cap: "Aggregate email network - top 100 nodes by cumulative degree. Node size = log(degree). Blue = male, red = female. Epstein highlighted."
+knitr::include_graphics("NetworkPlot_Poster.png")
+```
+
+
+
+# Final Model Interpretation
+
+```{r}
+#| echo: false
+#| fig-cap: "M-Final btergm results. * = bootstrapped 95% CI excludes zero. R = 1,000. Subset: 2009–2019."
+knitr::include_graphics("TERGMTable.png")
+```
+
+```{r}
+#| echo: false
+#| fig-cap: "Brokerage model - beta regression of Burt's constraint on sex, controlling for year fixed effects. Active nodes only."
+knitr::include_graphics("BrokerageTable.png")
+```
+```{r}
+#| label: interp-setup
+#| echo: false
+
+
+mod_final <- readRDS("Models/mod_final.rds")
+
+coefs <- mod_final@coef
+cis   <- t(apply(mod_final@boot$t, 2, quantile,
+                 probs = c(0.025, 0.975), na.rm = TRUE))
+
+# Convenience helpers - call these inline
+coef_val <- function(term) round(coefs[term], 3)
+or_val   <- function(term) round(exp(coefs[term]), 3)
+pct_val  <- function(term) round((exp(coefs[term]) - 1) * 100, 1)
+ci_str   <- function(term) sprintf("[%.3f, %.3f]", cis[term, 1], cis[term, 2])
+sig      <- function(term) if (cis[term, 1] > 0 | cis[term, 2] < 0) "significant" else "not significant"
+or_ci_str <- function(term) sprintf("[%.3f, %.3f]", exp(cis[term, 1]), exp(cis[term, 2]))
+
+```
+
+## Hypotheses
+
+## H1 (Brokerage)
+
+We hypothesized that actors in structural brokerage positions (those with lower Burt's constraint) would be disproportionately active in the network. Both the receiver-side and sender-side constraint terms are `r sig("nodeicov.constraint")`. A one-unit increase in Burt's constraint is associated with a `r abs(pct_val("nodeicov.constraint"))`% reduction in the odds of *receiving* a tie (OR = `r or_val("nodeicov.constraint")`, 95% CI `r or_ci_str("nodeicov.constraint")`) and a `r abs(pct_val("nodeocov.constraint"))`% reduction in the odds of *sending* a tie (OR = `r or_val("nodeocov.constraint")`, 95% CI `r or_ci_str("nodeocov.constraint")`). Since lower constraint indicates greater brokerage potential, high-brokerage actors are significantly more likely to both send and receive ties, 
+supporting H1.
+
+However, Once we test for *who* occupies the brokerage-like positions in the network we see a different story. The beta regression table in `Visualizations.qmd` show our test to see if whether women disproportionately occupy brokerage positions, controlling for years fixed effects. The beta regression finds that male nodes have significantly *higher* constraint than female nodes  (Estimate = 0.160, 95% CI [0.057, 0.263], z = 3.05), meaning women disproportionately occupy brokerage positions in the network. While the effect is extremely modest in magnitude on the logit scale,it does support our hypothesis.
+
+We used a beta regression as Burt's constraint is bounded between o and 1, which violates the normality and homoscedasticity assumptions of OLS regression.  Beta regression is designed for continuous outcomes between 0 and 1 through logit logic. 
+
+
+## H2( Sex Clustering / Homophily)
+
+The same-sex homophily term is `r sig("nodematch.sex")`: same-sex dyads are `r pct_val("nodematch.sex")`% more likely than mixed-sex dyads (OR = `r or_val("nodematch.sex")`, 95% CI `r or_ci_str("nodematch.sex")`). Male *senders* are `r abs(pct_val("nodeofactor.sex.M"))`% less likely to initiate a tie  (OR = `r or_val("nodeofactor.sex.M")`, 95% CI `r or_ci_str("nodeofactor.sex.M")`), while male *receivers* are `r pct_val("nodeifactor.sex.M")`% *more* likely to receive a tie (OR = `r or_val("nodeifactor.sex.M")`, 95% CI `r or_ci_str("nodeifactor.sex.M")`). Together these results indicate that women were relatively more active initiators of communication while men were more commonly on the receiving end, and that both sexes preferentially contacted their own sex.
+
+## Structural Controls
+
+The network exhibits extremely strong reciprocity: a tie is `r or_val("mutual")` times more likely to exist when the reverse tie also exists (OR = `r or_val("mutual")`, 95% CI `r or_ci_str("mutual")`). Triadic closure is also significant (OR = `r or_val("gwesp.OTP.fixed.0.5")`, 95% CI `r or_ci_str("gwesp.OTP.fixed.0.5")`), indicating that nodes with more shared communication partners are meaningfully more likely to form a direct tie. The negative and significant GW degree terms indicate that the network follows a heavy-tailed degree distribution, or that a small number of highly active hubs account for a disproportionate share of ties.
+
+## Temporal Structure
+
+The linear temporal trend is `r sig("edgecov.timecov1[[i]]")`
+(OR = `r or_val("edgecov.timecov1[[i]]")`, 95% CI `r or_ci_str("edgecov.timecov1[[i]]")`). However the memory term is highly significant, a tie that existed in year $t-1$ is five times more likely to persist into year $t$ (OR = `r or_val("edgecov.memory[[i]]")`, 95% CI `r or_ci_str("edgecov.memory[[i]]")`).
+
+# Model Diagnostics
+
+Because BTERGMs rely on MPLE rather than MCMC estimation, we chose several different seeds and estimated the model. All coefficients and confidence intervals were compared to one another. If any coefficients or confidence intervals deviated significantly this would have been taken as a sign of degeneracy. We only were able to re-estimate the model approximately ten times as each estimation took several hours. 
+
+Below we can see the resulting goodness-of-fit plots we created for diagnostic purposes:
+
+
+## Goodness of Fit Diagnostics
+
+```{r}
+#| echo: false
+
+gof_mod_final <- readRDS("Models/gof_mod_final.rds")
+```
+
+
+```{r}
+#| echo: false
+#| label: plot-gof-struct
+#| fig-cap: "GOF — Degree distributions and edge-wise shared partners. Black line = observed network; grey envelope = 95% interval of simulated networks."
+knitr::include_graphics("gof_struct.png")
+```
+
+All four structural panels show the observed network statistics sitting within or directly on the simulation envelope, indicating that networks simulated from the fitted model reproduce the observed degree distributions and triadic structure closely. The pronounced concentration of mass at degree 0, confirms the expected heavy right skew of a sparse network where most nodes communicate with only a small fraction of the full node set. The edge wise shared partners panel is a particularly important check because `gwesp` is an explicit model term: the close fit here confirms the model is correctly capturing triadic closure. 
+
+```{r}
+#| echo: false
+#| label: plot-gof-geodesic
+#| fig-cap: "GOF — Geodesic distance distribution."
+knitr::include_graphics("gof_geo.png")
+```
+
+Roughly 85% of directed node pairs have infinite geodesic distance (Inf), meaning most nodes are not connected by any directed path, as expected in a large, sparse network. The model reproduces this global sparseness, with the observed line closely following from the simulation median across all finite distances. The small reachable fraction of pairs concentrates at distances 1–3, consistent with the short-path structure of a hub-dominated communication network.
+
+```{r}
+#| echo: false
+#| label: plot-gof-rocpr
+#| fig-cap: "GOF — ROC (blue) and Precision-Recall (red) curves for out-of-sample tie prediction."
+knitr::include_graphics("gof_rocpr.png")
+```
+
+The ROC and Precision-Recall curves are the primary diagnostic for temporal ERGMs because they assess whether the model correctly discriminates observed ties from absent ties across all estimation years, not just whether it reproduces average structural statistics. The ROC curve (blue) remains near a true positive rate of 1.0 for false positive rates up to approximately 0.55 before declining, indicating strong overall discrimination and a high AUC. The Precision-Recall curve (red) begins at a precision of approximately 0.85 even at low recall, which is particularly meaningful in a sparse network where a naive baseline classifier (e.g. predicting no ties) would achieve near-zero precision. Together these curves indicate that the model's estimated tie probabilities are well-calibrated and that the specification captures the structural forces driving tie formation.
+
+However, a substantial share of this predictive performance is attributable to the `memory` term. This is largely due to the fact that tie persistence is a strong and easy-to-exploit signal in a stable social network, so these curves reflect the fit of the full specification rather than solely the hypothesis-relevant terms. (ROC AUC = `r round(gof_mod_final[["Tie prediction"]]$auc.roc[1], 3)`, PR AUC = `r round(gof_mod_final[["Tie prediction"]]$auc.pr[1], 3)`, versus random baselines of `r round(gof_mod_final[["Tie prediction"]]$auc.roc.rgraph, 3)` and `r round(gof_mod_final[["Tie prediction"]]$auc.pr.rgraph, 3)` respectively).
+
+Now if we unpack these numbers quickly, the ROC AUC of `r round(gof_mod_final[["Tie prediction"]]$auc.roc, 3)` meaning that if we randomly pick a pair of nodes that emailed each other and one that didn't, the model assigns a higher probability  to the real tie `r round(gof_mod_final[["Tie prediction"]]$auc.roc, 3)*100`% of the time. Compared to the random baseline of `r round(gof_mod_final[["Tie prediction"]]$auc.roc.rgraph, 3)`, this shows that the model has discriminative power, and is not an artifact of network density. 
+
+Moreover, the PR AUC is a more stringent test. The baseline PR AUC of `r round(gof_mod_final[["Tie prediction"]]$auc.pr.rgraph, 3)` reflects the extremely sparse nature of our network. However, Our model's PR AUC of `r round(gof_mod_final[["Tie prediction"]]$auc.pr, 3)` means that when the model flags a pair as likely to have a tie, it is correct at a rate far above chance.
+
+
+# Limitations
+
+The sheer size of our data, ~ 1.4 million emails, producing over 4 million dyads, spanned 20 years and required significant minimizations to produce useful visualizations. We had already limited our initial data set to an approximately 20-year period (2000-2022) which included when Epstein was first convicted of soliciting sex from a minor in 2008, for which he served a 13 month sentence, to a year following his death in 2019. The final data set also only includes nodes for whom we could confirm as unique individuals (n = 990).
+
+The span of the data also affected our decision making in terms of what model to use for our network. The nature of the Epstein files collection violates the assumptions of the null hypothesis in the ERGM model, which states that the network is not different from the random model, or that the network statistics only exist due to random chance. Because the data is sourced via federal investigation, it is an inherently biased source. We had hoped to produce a visualization using an MTERGM model, but due to the size of our data it is computationally infeasible at this time. We hope to be able to return to this model this summer if possible. We settled on btergms, because we wanted to evaluate the network at different points throughout the period to analyze what endogenous and exogenous effects influence the network’s structure. Additionally, it relates well to our research questions, and our future research goals, which allow us to analyze the network at different points in time. 
+
+We hope to do more research related to redactions in the network over time to understand how they relate not only to unique senders, but to events within the Epstein network over more than a decade.  Throughout that ~20 year period mentioned above, we find that while the number of nodes in the network is relatively static, the number of ties, or the relative activity level, is much higher at different points in time. By looking at this in context with redaction density of the network and redaction proportion for different nodes, we hope to learn more about who or what is being redacted and when. We also hope to look at redaction density not only in the context of the network as a whole, but on the nodal level as well if possible. 
+
+
+One issue we are still working to solve is how to evaluate the sectors the network spans. The intent of this attribute is to understand the expanse of industries engaged with Epstein. We first hoped to capture occupation but opted to bin them into industries for categorical analysis purposes. We struggled to collect data due to the number of nodes, the time-span of the data set, and ethical issues with scraping Linked-in. We hope to remedy some of these issues this summer. 

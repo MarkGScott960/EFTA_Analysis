@@ -1,0 +1,640 @@
+---
+title: "VizMaker"
+format: 
+  html:
+    self-contained-math: true
+    embed-resources: true
+execute:
+  cache: false
+  warning: false
+  message: false
+---
+
+
+
+
+```{r}
+library(tidyverse)
+library(tidygraph)
+library(network)
+library(ggraph)
+library(knitr)
+library(kableExtra)
+
+net_list <- readRDS("net_list.rds")
+  
+set.seed(454786)
+  
+```
+
+
+# By Year Vizualization
+
+```{r}
+
+yearly_stats <- map_dfr(names(net_list), function(yr) {
+  net      <- net_list[[yr]]
+  indeg    <- sna::degree(net, cmode = "indegree")
+  outdeg   <- sna::degree(net, cmode = "outdegree")
+
+  tibble(
+    year          = as.integer(yr),
+    n_senders     = sum(outdeg > 0),
+    n_receivers   = sum(indeg  > 0),
+    n_active      = sum((indeg + outdeg) > 0),
+    n_dyads       = network.edgecount(net),
+    density       = round(network.density(net), 4)
+  )
+})
+
+print(yearly_stats, n = Inf)
+
+
+png("YearPlot.png", width = 1000, height = 600, res = 200)
+
+
+yearly_stats |>
+  pivot_longer(cols = c(n_senders, n_receivers, n_dyads),
+               names_to  = "measure",
+               values_to = "count") |>
+  mutate(measure = recode(measure,
+    n_senders   = "Unique Senders",
+    n_receivers = "Unique Receivers",
+    n_dyads     = "Unique Dyads"
+  )) |>
+  ggplot(aes(x = year, y = count, colour = measure)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 1.8) +
+  geom_vline(xintercept = 2008, linetype = "dashed", colour = "grey40") +
+  annotate("text", x = 2008.2, y = Inf, label = "2008 plea",
+           hjust = 0, vjust = 1.5, size = 3, colour = "grey40") +
+  scale_x_continuous(breaks = seq(2000, 2020, 2)) +
+  scale_colour_manual(values = c("Unique Senders"   = "#2166ac",
+                                  "Unique Receivers" = "#d6604d",
+                                  "Unique Dyads"     = "#4dac26")) +
+  labs(x = NULL, y = "Count", colour = NULL,
+       title = "Network Activity by Year") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+
+dev.off()
+
+```
+
+
+# Network
+
+
+```{r}
+
+
+TopCount        <- 100
+LabelTop        <- 15
+highlight_nodes <- c("jeffrey epstein")
+
+
+
+edge_list <- map_dfr(names(net_list), function(yr) {
+  net <- net_list[[yr]]
+  as.data.frame(as.edgelist(net)) |>
+    setNames(c("from_id", "to_id")) |>
+    mutate(
+      from = network.vertex.names(net)[from_id],
+      to   = network.vertex.names(net)[to_id]
+    ) |>
+    select(from, to)
+}) |>
+  group_by(from, to) |>
+  summarise(weight = n(), .groups = "drop")
+
+
+
+
+
+
+degree_tbl <- bind_rows(
+  edge_list |> select(node = from, weight),
+  edge_list |> select(node = to,   weight)
+) |>
+  group_by(node) |>
+  summarise(total_degree = sum(weight), .groups = "drop") |>
+  arrange(desc(total_degree))
+
+
+
+
+
+
+sex_lookup <- map_dfr(names(net_list), function(yr) {
+  net    <- net_list[[yr]]
+  vnames <- network.vertex.names(net)
+  sex    <- get.vertex.attribute(net, "sex")
+  tibble(node = vnames, sex = as.character(sex))
+}) |>
+  filter(!is.na(sex), !sex %in% c("NA", "")) |>
+  distinct(node, .keep_all = TRUE) |>
+  mutate(sex = case_when(
+    sex == "M" ~ "Male",
+    sex == "F" ~ "Female",
+    TRUE        ~ "Unknown"
+  ))
+
+
+
+
+
+
+degree_with_sex <- degree_tbl |>
+  left_join(sex_lookup, by = "node") |>
+  mutate(sex = if_else(is.na(sex), "Unknown", sex))
+
+known_gender_nodes <- degree_with_sex |>
+  filter(sex != "Unknown" | node %in% highlight_nodes)
+
+top_nodes <- union(
+  known_gender_nodes |> slice_head(n = TopCount) |> pull(node),
+  highlight_nodes
+)
+
+
+edges_top <- edge_list |>
+  filter(from %in% top_nodes, to %in% top_nodes)
+
+
+node_tbl <- degree_with_sex |>
+  filter(node %in% top_nodes) |>
+  mutate(highlight = node %in% highlight_nodes)
+
+
+n_male   <- sum(node_tbl$sex == "Male")
+n_female <- sum(node_tbl$sex == "Female")
+gender_caption <- paste0(
+  "Top 100 Nodes by Degree     |     ",
+  "Male: ", n_male, "  ·  Female: ", n_female
+)
+
+
+
+
+
+
+g <- tbl_graph(
+  nodes    = node_tbl,
+  edges    = edges_top,
+  directed = TRUE,
+  node_key = "node"
+)
+
+sex_colours <- c(
+  "Male"   = "#2166ac",
+  "Female" = "#c0392b"
+)
+
+set.seed(42)
+
+png("NetworkPlot_Poster.png", width = 4000, height = 4000, res = 300)
+
+g <- ggraph(g, layout = "dh") +
+
+  geom_edge_fan(
+    aes(alpha = weight),
+    colour = "grey55",
+    width  = 0.6
+  ) +
+  scale_edge_alpha_continuous(range = c(0.15, 0.60), guide = "none") +
+
+  geom_node_point(
+    aes(size   = log1p(total_degree),
+        colour = sex,
+        shape  = highlight),
+    alpha  = 1.0,
+    stroke = 0.6,
+    fill   = NA
+  ) +
+  scale_size_continuous(range = c(3, 14), guide = "none") +
+  scale_colour_manual(values = sex_colours, name = "Sex") +
+  scale_shape_manual(values = c("FALSE" = 16, "TRUE" = 18), guide = "none") +
+
+  geom_node_text(
+    aes(label = ifelse(
+          !highlight & rank(desc(total_degree)) <= LabelTop,
+          node, NA_character_)
+    ),
+    size          = 3.2,
+    colour        = "grey10",
+    fontface      = "bold",
+    repel         = TRUE,
+    max.overlaps  = 15,
+    bg.colour     = "white",
+    bg.r          = 0.15,
+    segment.color = "grey50",
+    segment.size  = 0.3
+  ) +
+
+  geom_node_label(
+    aes(label = ifelse(highlight, node, NA_character_)),
+    fill          = "#fff176",
+    colour        = "black",
+    fontface      = "bold",
+    size          = 4.0,
+    label.r       = unit(0.2, "lines"),
+    label.padding = unit(0.35, "lines"),
+    repel         = TRUE
+  ) +
+
+  labs(
+    title    = "Epstein Email Network - Top 100 Nodes by Degree",
+    subtitle = "Node size = degree  ·  Blue = Male  ·  Red = Female",
+    caption  = gender_caption
+  ) +
+  theme_graph(base_family = "sans", background = "white") +
+  theme(
+    legend.position  = "none",
+    plot.title       = element_text(size = 16, face = "bold"),
+    plot.subtitle    = element_text(size = 11, colour = "grey40"),
+    plot.caption     = element_text(size = 11, colour = "grey30", hjust = 0.5),
+    plot.margin      = margin(30, 30, 30, 30)
+  )
+g
+dev.off()
+g
+```
+
+
+
+# Table
+```{r}
+#| label: tergm-table
+#| echo: false
+#| warning: false
+
+library(gt)
+library(webshot2)
+
+mod_final <- readRDS("Models/mod_final.rds")
+
+coefs <- mod_final@coef
+cis   <- t(apply(mod_final@boot$t, 2, quantile, probs = c(0.025, 0.975)))
+
+tbl <- data.frame(
+  Estimate  = coefs,
+  CI_lo     = cis[, 1],
+  CI_hi     = cis[, 2],
+  OR        = exp(coefs),
+  OR_lo     = exp(cis[, 1]),
+  OR_hi     = exp(cis[, 2]),
+  row.names = names(coefs)
+)
+
+tbl$Stars <- ifelse(tbl$CI_lo > 0 | tbl$CI_hi < 0, "*", "")
+
+label_map <- c(
+  "edges"                 = "Edges (baseline density)",
+  "mutual"                = "Mutual (reciprocity)",
+  "gwideg.fixed.0.5"      = "GW In-degree (heterogeneity)",
+  "gwodeg.fixed.0.5"      = "GW Out-degree (heterogeneity)",
+  "gwesp.OTP.fixed.0.5"   = "GWESP (triadic closure)",
+  "nodeicov.constraint"   = "Burts Constraint, Receiver",
+  "nodeocov.constraint"   = "Burts Constraint, Sender",
+  "nodeofactor.sex.M"     = "Male sender",
+  "nodeofactor.sex.U"     = "Unknown sender",
+  "nodeifactor.sex.M"     = "Male receiver",
+  "nodeifactor.sex.U"     = "Unknown receiver",
+  "nodematch.sex"         = "Same-sex tie (homophily)",
+  "edgecov.timecov1[[i]]" = "Temporal trend [0, 1]",
+  "edgecov.memory[[i]]"   = "Network stability (lag 1)"
+)
+
+display <- data.frame(
+  Group = c(
+    rep("Structural controls",                   5),
+    rep("H1 \u2014 Brokerage",                  2),
+    rep("H2 \u2014 Sex clustering / homophily",  5),
+    rep("Temporal controls",                     2)
+  ),
+  Term     = ifelse(
+    is.na(label_map[rownames(tbl)]),
+    rownames(tbl),
+    label_map[rownames(tbl)]
+  ),
+  Estimate = sprintf("%.3f%s", tbl$Estimate, tbl$Stars),
+  CI       = sprintf("[%.3f, %.3f]", tbl$CI_lo, tbl$CI_hi),
+  OR       = sprintf("%.3f%s", tbl$OR, tbl$Stars),
+  OR_CI    = sprintf("[%.3f, %.3f]", tbl$OR_lo, tbl$OR_hi),
+  stringsAsFactors = FALSE
+)
+colnames(display)[3:6] <- c("Estimate", "CI95", "OR", "ORCI95")
+
+gt_tbl <- gt::gt(display, groupname_col = "Group") |>
+  gt::tab_header(
+    title    = "TERGM Final Model \u2014 20 time steps",
+  #  subtitle = "Temporal Exponential Random Graph Model \u2014 20 time steps"
+  ) |>
+  tab_source_note(md(
+    "Bootstrap 95% CIs (*R* = 1000). \\* CI excludes zero. GW decay \u03b1 = 0.5 (fixed).  \nTemporal trend rescaled to [0, 1]. Memory term controls for tie persistence from *t*\u22121.  \nOR = odds ratio = exp(Estimate). GW term ORs reflect per-unit change in weighted degree/closure."
+  )) |>
+  tab_spanner(label = "Log-odds",   columns = c(Estimate, CI95)) |>
+  tab_spanner(label = "Odds Ratio", columns = c(OR, ORCI95)) |>
+  cols_label(
+    Term    = "Term",
+    Estimate = "Estimate",
+    CI95     = "95% CI",
+    OR       = "OR",
+    ORCI95   = "95% CI"
+  ) |>
+  cols_align(align = "right", columns = c(Estimate, CI95, OR, ORCI95)) |>
+  cols_width(
+    Term     ~ px(230),
+    Estimate ~ px(80),
+    CI95     ~ px(115),
+    OR       ~ px(70),
+    ORCI95   ~ px(115)
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#1a1a2e"),
+      cell_text(color = "white", weight = "bold", size = px(12))
+    ),
+    locations = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#2e4a6e"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_column_spanners()
+  ) |>
+  tab_style(
+    style     = cell_fill(color = "#f2f2f2"),
+    locations = cells_body(rows = seq(2, nrow(display), 2))
+  ) |>
+  tab_style(
+    style     = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = c(Estimate, OR),
+      rows    = grepl("\\*", display$Estimate)
+    )
+  ) |>
+  tab_options(
+    table.font.names                 = "Arial",
+    table.font.size                  = px(13),
+    heading.title.font.size          = px(15),
+    heading.subtitle.font.size       = px(12),
+    heading.align                    = "left",
+    column_labels.font.weight        = "bold",
+    column_labels.background.color   = "#d0d0d0",
+    row_group.font.weight            = "bold",
+    row_group.padding                = px(10),
+    data_row.padding                 = px(8),
+    table.border.top.color           = "#1a1a2e",
+    table.border.top.width           = px(2),
+    table_body.border.bottom.color   = "#1a1a2e",
+    source_notes.font.size           = px(10),
+    source_notes.padding             = px(8),
+    table.width                      = px(700)
+  )
+
+gtsave(gt_tbl, "TERGMTable.png", vwidth = 800, vheight = 950, zoom = 3)
+cat("PNG saved: TERGMTable.png\n")
+
+gtsave(gt_tbl, "TERGMTable.pdf")
+cat("PDF saved: TERGMTable.pdf\n")
+
+
+
+gt_tbl
+```
+
+
+# Broker table (USE THIS ONE)
+
+```{r}
+library(gt)
+library(betareg)
+
+m_broker_beta <- readRDS("m_broker_beta.rds")
+
+sm  <- summary(m_broker_beta)
+
+fe  <- as.data.frame(sm$coefficients$mean)
+fe$term <- rownames(fe)
+
+
+
+
+focal <- fe[fe$term %in% c("(Intercept)", "sexM"), ]
+
+ci_lo <- focal$Estimate - 1.96 * focal$`Std. Error`
+ci_hi <- focal$Estimate + 1.96 * focal$`Std. Error`
+
+star <- function(lo, hi) ifelse(lo > 0 | hi < 0, "*", "")
+
+
+fe_display <- data.frame(
+  Group    = "Fixed Effects",
+  Term     = c(
+    "Intercept (Female ref., year 2001 ref.)",
+    "Male (vs. Female)"
+  ),
+  Estimate = sprintf("%.3f%s",
+    focal$Estimate,
+    mapply(star, ci_lo, ci_hi)
+  ),
+  CI       = sprintf("[%.3f, %.3f]", ci_lo, ci_hi),
+  # betareg uses z-values not t-values
+  z        = sprintf("%.2f", focal$`z value`),
+  stringsAsFactors = FALSE
+)
+
+
+
+
+
+nobs_val <- nobs(m_broker_beta)
+aic_val  <- round(AIC(m_broker_beta), 1)
+ll_val   <- round(as.numeric(logLik(m_broker_beta)), 1)
+
+fit_display <- data.frame(
+  Group    = "Model Fit",
+  Term     = c(
+    paste0("Observations: ", nobs_val, "  |  Year FEs controlled (not shown)"),
+    paste0("AIC: ", aic_val, "  |  Log-likelihood: ", ll_val)
+  ),
+  Estimate = c("\u2014", "\u2014"),
+  CI       = c("\u2014", "\u2014"),
+  z        = c("\u2014", "\u2014"),
+  stringsAsFactors = FALSE
+)
+
+display_broker <- dplyr::bind_rows(fe_display, fit_display)
+
+
+
+broker_data <- as.data.frame(dplyr::select(display_broker, -Group))
+
+gt_broker <- gt::gt(broker_data) |>
+  gt::tab_row_group(label = "Model Fit",    rows = 3:4) |>
+  gt::tab_row_group(label = "Fixed Effects", rows = 1:2) |>
+  gt::tab_header(
+    title    = "Brokerage Model — Beta Regression",
+    # Updated: no longer a mixed model, beta regression has no random effects
+    subtitle = "Constraint ~ Sex + Year FEs \u2014 active nodes only"
+  ) |>
+  tab_source_note(md(
+    "Constraint = Burt (1992); lower values indicate greater brokerage potential.  \n\\* Wald 95% CI excludes zero. Coefficients on logit scale (logit link).  \nReference category: Female, year 2001. No random effects — person clustering not modelled."
+  )) |>
+  cols_label(
+    Term     = "Term",
+    Estimate = "Estimate",
+    CI       = "95% CI",
+    z        = "z value"
+  ) |>
+  tab_spanner(label = "Constraint (brokerage)", columns = c(Estimate, CI, z)) |>
+  cols_align(align = "left",  columns = Term) |>
+  cols_align(align = "right", columns = c(Estimate, CI, z)) |>
+  cols_width(
+    Term     ~ px(320),
+    Estimate ~ px(90),
+    CI       ~ px(140),
+    z        ~ px(70)
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#1a1a2e"),
+      cell_text(color = "white", weight = "bold", size = px(12))
+    ),
+    locations = cells_row_groups()
+  ) |>
+  tab_style(
+    style = list(
+      cell_fill(color = "#2e4a6e"),
+      cell_text(color = "white", weight = "bold")
+    ),
+    locations = cells_column_spanners()
+  ) |>
+  tab_style(
+    style     = cell_fill(color = "#f2f2f2"),
+    locations = cells_body(rows = seq(2, nrow(display_broker), 2))
+  ) |>
+  tab_style(
+    style     = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = Estimate,
+      rows    = grepl("\\*", display_broker$Estimate)
+    )
+  ) |>
+  tab_options(
+    table.font.names                 = "Arial",
+    table.font.size                  = px(13),
+    heading.title.font.size          = px(15),
+    heading.subtitle.font.size       = px(12),
+    heading.align                    = "left",
+    column_labels.font.weight        = "bold",
+    column_labels.background.color   = "#d0d0d0",
+    row_group.font.weight            = "bold",
+    row_group.padding                = px(10),
+    data_row.padding                 = px(8),
+    table.border.top.color           = "#1a1a2e",
+    table.border.top.width           = px(2),
+    table_body.border.bottom.color   = "#1a1a2e",
+    source_notes.font.size           = px(10),
+    source_notes.padding             = px(8),
+    table.width                      = px(700)
+  )
+
+gtsave(gt_broker, "BrokerageTable.png", vwidth = 900, vheight = 380, zoom = 3)
+cat("PNG saved: BrokerageTable.png\n")
+
+gtsave(gt_broker, "BrokerageTable.pdf")
+cat("PDF saved: BrokerageTable.pdf\n")
+
+gt_broker
+```
+
+
+
+
+# Power Point Stuff
+
+## Gender Distribution
+```{r}
+gender_dist <- tibble(
+  sex  = get.vertex.attribute(net_list[[1]], "sex"),
+  name = network.vertex.names(net_list[[1]])
+) |>
+  mutate(sex = case_when(
+    sex == "M" ~ "Male",
+    sex == "F" ~ "Female",
+    TRUE        ~ "Unknown"
+  )) |>
+  filter(sex != "Unknown") |>
+  count(sex) |>
+  mutate(sex = factor(sex, levels = c("Male", "Female")))
+
+png("GenderPlot.png", width = 900, height = 500, res = 200)
+
+ggplot(gender_dist, aes(x = sex, y = n, fill = sex)) +
+  geom_col(width = 0.45) +
+  geom_text(aes(label = n), vjust = -0.5, fontface = "bold", size = 5) +
+  scale_fill_manual(values = c(
+    "Male"   = "#2166ac",
+    "Female" = "#c0392b"
+  )) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(x = NULL, y = "Node Count",
+       title = "Sex Distribution of Network Nodes") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+
+dev.off()
+```
+
+## Density over Time
+
+
+```{r}
+
+
+png("DensityPlot.png", width = 1000, height = 500, res = 200)
+
+yearly_stats |>
+  ggplot(aes(x = year, y = density)) +
+  geom_line(linewidth = 1, colour = "#6a3d9a") +
+  geom_point(size = 2,     colour = "#6a3d9a") +
+  geom_vline(xintercept = 2008, linetype = "dashed", colour = "grey40") +
+  annotate("text", x = 2008.2, y = Inf, label = "2008 plea",
+           hjust = 0, vjust = 1.5, size = 3, colour = "grey40") +
+  scale_x_continuous(breaks = seq(2000, 2020, 2)) +
+  labs(x = NULL, y = "Network Density",
+       title = "Network Density by Year") +
+  theme_minimal(base_size = 12)
+
+dev.off()
+```
+
+# GOF
+
+```{r}
+gof_struct <- gof_mod_final[c("Degree", "Outdegree", "Indegree", "Edge-wise shared partners")]
+class(gof_struct) <- "gof"
+
+gof_geo <- gof_mod_final["Geodesic distances"]
+class(gof_geo) <- "gof"
+
+gof_rocpr <- gof_mod_final["Tie prediction"]
+class(gof_rocpr) <- "gof"
+
+# Save each to its own PNG
+png("gof_struct.png",   width = 1000, height = 800, res = 120)
+plot(gof_struct)
+dev.off()
+
+png("gof_geo.png",      width = 800,  height = 400, res = 120)
+plot(gof_geo)
+dev.off()
+
+png("gof_rocpr.png",    width = 1000, height = 500, res = 120)
+plot(gof_rocpr)
+dev.off()
+```
+
