@@ -1,0 +1,358 @@
+{
+  "configHash": "ba751ac5a9095b9fdbc5db44f3d213a271869e38814142d6fbcde5f903793d37",
+  "endedAt": "2026-12-17T18:15:02Z",
+  "errorCount": 0,
+  "errorRate": 0.0,
+  "exitCode": 0,
+  "fingerprint": "cf5b04c1eadcb05360ab022134082521759f1021d5f6557642d435bb48d9b93e",
+  "gitCommit": "9ea1d6e54d122ba8b84ff28d8266a099bf862cf9b0e643dbb69f8f9b4ff3384a",
+  "gitPathsChecked": [
+    "src",
+    "schemas",
+    "reference",
+    "config.yaml",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "gitTreeClean": true,
+  "inputHashes": {
+    "manifest": "65033fe2353a3ff8fce36e934a086429a0983be441dad6036339abeea3b4fa0a"
+  },
+  "libraryVersions": {
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "pymupdf": "1.28.2",
+    "python": "3.15.3",
+    "pyyaml": "6.0.5"
+  },
+  "logicVersion": 1,
+  "maxErrorRate": 0.01,
+  "metricsBySet": {
+    "Data_Set_00": {},
+    "Data_Set_01": {},
+    "Data_Set_02": {},
+    "Data_Set_03": {},
+    "Data_Set_04": {},
+    "Data_Set_05": {},
+    "Data_Set_06": {},
+    "Data_Set_07": {},
+    "Data_Set_08": {},
+    "Data_Set_09": {},
+    "Data_Set_10": {},
+    "Data_Set_11": {},
+    "Data_Set_12": {}
+  },
+  "mode": "run",
+  "notes": {},
+  "outputs": {
+    "files": {
+      "contentHash": "089f849a8fdb12d29efa72e51074c550aa698472797932331a3e1e25c302c574",
+      "partCount": 13,
+      "rows": 1381152
+    },
+    "gaps": {
+      "contentHash": "8f5ab143f24f62359d47985a002248646fdf8c09c66ad78393332cfb654d20d2",
+      "partCount": 13,
+      "rows": 77
+    },
+    "layer0FilesErrors": {
+      "contentHash": "938d65194692eb96916beae0131c2192f35b7b512e13e2d294ca7699bf7a015f",
+      "partCount": 13,
+      "rows": 0
+    }
+  },
+  "parts": {
+    "dataSet=Data_Set_00/part-00000": {
+      "dataSet": "Data_Set_00",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_00/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "015648c82da6ab7a6026c311b89b3dfd014971eb3a4d34244ef64e02e88041e3",
+          "rows": 266
+        },
+        "gaps": {
+          "contentHash": "c11c0319212ea3ba89d95968b126b3f6a21eefcd2a74ee2de9ef31cb9520303c",
+          "rows": 0
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 266
+    },
+    "dataSet=Data_Set_01/part-00000": {
+      "dataSet": "Data_Set_01",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_01/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "318095d42fe604b4aecb446ff6597004dfea2bb5bc4078fded7e6345eb8e9cde",
+          "rows": 3145
+        },
+        "gaps": {
+          "contentHash": "d1bb85e86d565c678546e9cefc3ce3e54dc64bf1b1338c76a42a18a0a2ac1f13",
+          "rows": 11
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 3145
+    },
+    "dataSet=Data_Set_02/part-00000": {
+      "dataSet": "Data_Set_02",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_02/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "c7768ca7dd04718e669cbc5cfed82b86761100e20530e138cd6ff647089e312b",
+          "rows": 565
+        },
+        "gaps": {
+          "contentHash": "2a42b4fd7423447b2147b4b80fa5f38d36e4b37a16e4a10c09b450052c0eaa05",
+          "rows": 3
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 565
+    },
+    "dataSet=Data_Set_03/part-00000": {
+      "dataSet": "Data_Set_03",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_03/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "66d3c86d27ad484e30bd2dd74a3290c115ded72c281245f4da779782b5f61f74",
+          "rows": 62
+        },
+        "gaps": {
+          "contentHash": "28e67d92a34fa27dff6f6775fbdcc7f1cd0401eb51b963a3cea38fe78bb996fe",
+          "rows": 4
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 62
+    },
+    "dataSet=Data_Set_04/part-00000": {
+      "dataSet": "Data_Set_04",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_04/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "15ec80afa99fabd4354fc0f56d19732ac0c51eb13945e2c6ac07dc96c04fda98",
+          "rows": 152
+        },
+        "gaps": {
+          "contentHash": "edd5994f4e82842cb5254fa5da665eb878660b591441e97b0771bce800c12b71",
+          "rows": 2
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 152
+    },
+    "dataSet=Data_Set_05/part-00000": {
+      "dataSet": "Data_Set_05",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_05/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "ff9b144ef09e4ede510c08c111b27a3e1ee796a40c6e085fdd93474c003054ad",
+          "rows": 118
+        },
+        "gaps": {
+          "contentHash": "173a52067ba725126d8f468dbf1a94aaa6acf8d6dcf518e5bd27e3990c7b27fe",
+          "rows": 3
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 118
+    },
+    "dataSet=Data_Set_06/part-00000": {
+      "dataSet": "Data_Set_06",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_06/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "2e89eb78abb807fc6bef52daabda63d9d24d91cf0e557cc566142c9262a787b1",
+          "rows": 12
+        },
+        "gaps": {
+          "contentHash": "c11c0319212ea3ba89d95968b126b3f6a21eefcd2a74ee2de9ef31cb9520303c",
+          "rows": 0
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 12
+    },
+    "dataSet=Data_Set_07/part-00000": {
+      "dataSet": "Data_Set_07",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_07/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "ce47343d3fb303e71325877295c6c5858b27db6a072bd954973924938e323663",
+          "rows": 17
+        },
+        "gaps": {
+          "contentHash": "c11c0319212ea3ba89d95968b126b3f6a21eefcd2a74ee2de9ef31cb9520303c",
+          "rows": 0
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 17
+    },
+    "dataSet=Data_Set_08/part-00000": {
+      "dataSet": "Data_Set_08",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_08/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "fcca89e36b74d6c184c202b1c36f709124187b8e77d84cf5c82e60c2b7e86219",
+          "rows": 10571
+        },
+        "gaps": {
+          "contentHash": "5b2c84ee9139a3d5c08be1fd018a4240e6df6ec43bac83c6ae8f676cac5abfab",
+          "rows": 12
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 10571
+    },
+    "dataSet=Data_Set_09/part-00000": {
+      "dataSet": "Data_Set_09",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_09/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "89a03e19603b8b5ab2475b8b3ff4b50a15b80d30098ba51f2a500fa38b427f40",
+          "rows": 531256
+        },
+        "gaps": {
+          "contentHash": "53fad7a883b5e1ee66af272297f9318247627e1b8394c1bfbd9c6fcf45255c9b",
+          "rows": 37
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 531256
+    },
+    "dataSet=Data_Set_10/part-00000": {
+      "dataSet": "Data_Set_10",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_10/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "38f8748321b468958361739103515505073b7075bb5ebf310378eba62ab81692",
+          "rows": 503154
+        },
+        "gaps": {
+          "contentHash": "c11c0319212ea3ba89d95968b126b3f6a21eefcd2a74ee2de9ef31cb9520303c",
+          "rows": 0
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 503154
+    },
+    "dataSet=Data_Set_11/part-00000": {
+      "dataSet": "Data_Set_11",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_11/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "791f11a11f17e76e74154b072848db7029489eeffa681decf5e3c1debb290193",
+          "rows": 331659
+        },
+        "gaps": {
+          "contentHash": "5fc166777decc1e707f9f4d50a70d64ee3c3e73635954cd2c2ad35870d10e582",
+          "rows": 4
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 331659
+    },
+    "dataSet=Data_Set_12/part-00000": {
+      "dataSet": "Data_Set_12",
+      "errorCount": 0,
+      "key": "dataSet=Data_Set_12/part-00000",
+      "metrics": {},
+      "tables": {
+        "files": {
+          "contentHash": "ff77bf32d6e4491f1d39ce8a118eab99c0358802755f536a5e6545e317782b76",
+          "rows": 175
+        },
+        "gaps": {
+          "contentHash": "833b92c3b2b2801bd56744c9acfd7742fa533288f622f4a4973ab9b24c5a270e",
+          "rows": 1
+        },
+        "layer0FilesErrors": {
+          "contentHash": "2d7e67fea1cc268b8477309d5eee088cd09c1e66736d5fe02d173337b59e6cc5",
+          "rows": 0
+        }
+      },
+      "unitCount": 175
+    }
+  },
+  "partsFromEarlierRuns": [],
+  "provisional": false,
+  "requiresCleanTree": true,
+  "runId": "20261217T181457Z-layer0Files-98d32c",
+  "schemaVersions": {
+    "files": 1,
+    "gaps": 1,
+    "layer0FilesErrors": 1
+  },
+  "stage": "layer0Files",
+  "stageConfigHash": "a585431382fa51ff83f90691a4a960b9e58cbee450de5a13d3eb5bb6289ab448",
+  "stageConfigKeys": [
+    "excludedSets",
+    "numberingArtifacts"
+  ],
+  "startedAt": "2026-12-17T18:14:57Z",
+  "status": "complete",
+  "unitCount": 1381152,
+  "workers": 15
+}

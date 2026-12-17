@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>solo-selenium review</title>
+<style>
+  body { margin: 0; font: 14px/1.4 Segoe UI, Arial, sans-serif; background: #f4f4f2; color: #222; }
+  #bar { position: sticky; top: 0; background: #2b2b2b; color: #eee; padding: 6px 12px; display: flex; gap: 16px; align-items: center; z-index: 5; }
+  #bar b { color: #fff; }
+  #msg { color: #ffd27a; }
+  #main { display: flex; gap: 12px; padding: 12px; align-items: flex-start; }
+  #stage { overflow: auto; max-height: calc(100vh - 70px); border: 1px solid #999; background: #777; flex: 0 1 auto; }
+  canvas { display: block; cursor: crosshair; }
+  #side { flex: 1 1 320px; min-width: 300px; max-height: calc(100vh - 70px); overflow: auto; }
+  fieldset { border: 1px solid #bbb; background: #fff; margin: 0 0 10px 0; padding: 8px 10px; }
+  legend { font-weight: 600; }
+  kbd { background: #eee; border: 1px solid #aaa; border-radius: 3px; padding: 0 4px; font: 12px Consolas, monospace; }
+  button { font: inherit; margin: 2px 4px 2px 0; padding: 3px 8px; }
+  button.on { background: #2b2b2b; color: #fff; }
+  #words span { padding: 0 2px; border-radius: 2px; cursor: pointer; }
+  #words span.hover { outline: 2px solid #06c; }
+  #words span.withheld { background: #999; color: #fff; }
+  #words span.wrongText { background: #f6b0b0; }
+  #words span.wrongPosition { background: #f8d28a; }
+  #words span.extraText { background: #d9b8f2; }
+  #words div { margin-bottom: 2px; }
+  #tip { position: fixed; display: none; background: #222; color: #fff; padding: 2px 6px; border-radius: 3px; pointer-events: none; z-index: 9; }
+  #note { width: 100%; box-sizing: border-box; }
+  .dim { color: #666; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span>Sample <b id="sampleId"></b></span>
+  <span>Item <b id="itemNo">-</b> of <b id="items">-</b></span>
+  <span>Labeled <b id="labeled">-</b></span>
+  <span id="flags"></span>
+  <span id="msg"></span>
+</div>
+<div id="main">
+  <div id="stage"><canvas id="page" width="400" height="300"></canvas></div>
+  <div id="side">
+    <fieldset>
+      <legend>Page</legend>
+      <div id="stateLine" class="dim">Loading.</div>
+      <div>
+        <button id="reveal"><kbd>Space</kbd> reveal</button>
+        <button id="protect"><kbd>P</kbd> should be protected</button>
+        <button id="boxes"><kbd>T</kbd> boxes</button>
+        <button id="zoomOut"><kbd>-</kbd></button><button id="zoomIn"><kbd>+</kbd></button>
+        <button id="back"><kbd>U</kbd> previous</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Mark words (click a box or a word)</legend>
+      <div id="modes"></div>
+      <div class="dim">Marked: <span id="markCount">0</span> words, <span id="missingCount">0</span> missing-text points. Words withheld (dark region): <span id="withheldCount">0</span> of <span id="wordCount">0</span>.</div>
+    </fieldset>
+    <fieldset>
+      <legend>Page reasons</legend>
+      <div id="reasons"></div>
+      <input id="note" maxlength="500" placeholder="Note (press / to type, Esc to leave)">
+    </fieldset>
+    <fieldset>
+      <legend>Verdict</legend>
+      <button id="good"><kbd>G</kbd> good</button>
+      <button id="bad"><kbd>B</kbd> bad</button>
+      <button id="skip"><kbd>S</kbd> skip</button>
+      <div class="dim">Good: every box sits on its word and no wrong word was seen. Bad: anything else, with a reason or a marked word.</div>
+    </fieldset>
+    <fieldset>
+      <legend>Text layer, in reading order</legend>
+      <div id="words" class="dim">Shown after the page is revealed.</div>
+    </fieldset>
+  </div>
+</div>
+<div id="tip"></div>
+<script>
+"use strict";
+const MODES = [["wrongText", "1", "wrong text"], ["wrongPosition", "2", "wrong position"], ["extraText", "3", "extra text"], ["missingText", "4", "missing text (click the place)"]];
+const TOGGLES = [["textInDarkRegion", "D", "text in dark region"], ["notADocument", "N", "not a document"], ["other", "O", "other"]];
+const COLORS = {wrongText: "#d11", wrongPosition: "#d80", extraText: "#82c"};
+const el = id => document.getElementById(id);
+const canvas = el("page"), ctx = canvas.getContext("2d");
+let info = null, item = null, bitmap = null, revealed = false, showBoxes = true, zoom = 1.25;
+let mode = "wrongText", marks = {}, missing = [], reasons = new Set(), hoverKey = null, busy = false;
+
+function say(text) { el("msg").textContent = text || ""; }
+async function getJson(path) { const r = await fetch(path, {cache: "no-store"}); return r.json(); }
+async function getBitmap(path) {
+  const r = await fetch(path, {cache: "no-store"});
+  if (!r.ok) { throw new Error((await r.json()).error || "refused"); }
+  return createImageBitmap(await r.blob());
+}
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const content = await r.json();
+  if (!r.ok) { throw new Error(content.error || "refused"); }
+  return content;
+}
+
+function blank() {
+  if (bitmap) { bitmap.close(); bitmap = null; }
+  canvas.width = 400; canvas.height = 300;
+  ctx.fillStyle = "#777"; ctx.fillRect(0, 0, 400, 300);
+  el("words").textContent = "Shown after the page is revealed.";
+  el("tip").style.display = "none";
+}
+
+function draw() {
+  if (!item || !bitmap) { return; }
+  canvas.width = Math.round(item.width * zoom); canvas.height = Math.round(item.height * zoom);
+  ctx.imageSmoothingEnabled = revealed;
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  if (!revealed || !showBoxes) { return; }
+  for (const w of item.words) {
+    const [x0, y0, x1, y1] = w.box.map(v => v * zoom);
+    const mark = marks[w.key];
+    if (w.withheld) { ctx.fillStyle = "rgba(120,120,120,0.55)"; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    if (mark) { ctx.fillStyle = COLORS[mark] + "55"; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    ctx.lineWidth = (mark || w.key === hoverKey) ? 2 : 1;
+    ctx.strokeStyle = mark ? COLORS[mark] : (w.key === hoverKey ? "#06c" : (w.visible ? "rgba(0,140,60,0.9)" : "rgba(0,90,200,0.55)"));
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0);
+  }
+  ctx.strokeStyle = "#d11"; ctx.lineWidth = 2;
+  for (const [mx, my] of missing) {
+    const x = mx * zoom, y = my * zoom;
+    ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
+  }
+}
+
+function wordAt(px, py) {
+  let found = null, best = Infinity;
+  for (const w of item.words) {
+    const [x0, y0, x1, y1] = w.box;
+    if (px >= x0 && px <= x1 && py >= y0 && py <= y1) {
+      const area = (x1 - x0) * (y1 - y0);
+      if (area < best) { best = area; found = w; }
+    }
+  }
+  return found;
+}
+
+function refreshCounts() {
+  el("markCount").textContent = Object.keys(marks).length;
+  el("missingCount").textContent = missing.length;
+  for (const span of el("words").querySelectorAll("span")) {
+    const mark = marks[span.dataset.key];
+    span.className = (span.dataset.withheld ? "withheld " : "") + (mark || "") + (span.dataset.key === hoverKey ? " hover" : "");
+  }
+}
+
+function toggleMark(key) {
+  if (mode === "missingText") { say("Missing text has no box: click the place on the page."); return; }
+  if (marks[key] === mode) { delete marks[key]; } else { marks[key] = mode; }
+  refreshCounts(); draw();
+}
+
+function listWords() {
+  const box = el("words");
+  box.textContent = "";
+  box.className = "";
+  let line = null, row = null;
+  for (const w of item.words) {
+    if (w.line !== line) { row = document.createElement("div"); box.appendChild(row); line = w.line; }
+    const span = document.createElement("span");
+    span.textContent = w.withheld ? "[withheld]" : w.text;
+    span.dataset.key = w.key;
+    if (w.withheld) { span.dataset.withheld = "1"; }
+    span.addEventListener("click", () => toggleMark(w.key));
+    span.addEventListener("mouseenter", () => { hoverKey = w.key; refreshCounts(); draw(); });
+    row.appendChild(span);
+    row.appendChild(document.createTextNode(" "));
+  }
+  if (!item.words.length) { box.textContent = "This page has no words in the text layer."; box.className = "dim"; }
+}
+
+function setMode(name) {
+  mode = name;
+  for (const b of el("modes").children) { b.className = b.dataset.name === mode ? "on" : ""; }
+}
+function refreshReasons() {
+  for (const b of el("reasons").children) { b.className = reasons.has(b.dataset.name) ? "on" : ""; }
+}
+function toggleReason(name) {
+  if (reasons.has(name)) { reasons.delete(name); } else { reasons.add(name); }
+  refreshReasons();
+}
+
+async function refreshState() {
+  info = await getJson("api/state");
+  el("sampleId").textContent = info.sampleId;
+  el("items").textContent = info.items;
+  el("labeled").textContent = info.labeled;
+  el("flags").textContent = (info.provisional ? "PROVISIONAL tables. " : "") + (info.notShowable ? info.notShowable + " items can no longer be shown." : "");
+}
+
+async function open(itemNo) {
+  busy = true;
+  blank();
+  item = null; revealed = false; marks = {}; missing = []; reasons = new Set(); hoverKey = null;
+  el("note").value = "";
+  refreshReasons();
+  refreshCounts();
+  try {
+    if (itemNo === null || itemNo === undefined) {
+      el("itemNo").textContent = "-";
+      el("stateLine").textContent = "Every item of this sample has a label. You can close this window and stop the tool.";
+      return;
+    }
+    const next = await getJson("api/item?i=" + itemNo);
+    el("itemNo").textContent = itemNo;
+    if (next.refused) { el("stateLine").textContent = "This page may not be shown (" + next.refused + ")."; return; }
+    item = next;
+    el("wordCount").textContent = item.words.length;
+    el("withheldCount").textContent = item.withheldCount;
+    bitmap = await getBitmap("api/thumb?i=" + itemNo);
+    el("stateLine").textContent = "Coarse preview. If this is a document, press Space to reveal it. If it is a photograph, press P."
+      + (item.alreadyLabeled ? " (Already labeled: " + item.alreadyLabeled + "; a new label is added, not replaced.)" : "");
+    draw();
+  } catch (error) { say(String(error.message || error)); }
+  finally { busy = false; }
+}
+
+async function reveal() {
+  if (!item || revealed || busy) { return; }
+  busy = true;
+  try {
+    const full = await getBitmap("api/image?i=" + item.itemNo);
+    if (bitmap) { bitmap.close(); }
+    bitmap = full; revealed = true;
+    el("stateLine").textContent = "Revealed. Mark wrong words, then give a verdict.";
+    listWords(); refreshCounts(); draw();
+  } catch (error) { say(String(error.message || error)); }
+  finally { busy = false; }
+}
+
+async function verdict(name) {
+  if (!item || busy) { return; }
+  busy = true; say("");
+  try {
+    const state = await post("api/label", {itemNo: item.itemNo, verdict: name, reasons: Array.from(reasons), wordMarks: marks,
+      missingMarks: missing, note: el("note").value, revealed: revealed, counts: {words: item.words.length, withheld: item.withheldCount}});
+    busy = false;
+    await refreshState();
+    await open(state.next);
+  } catch (error) { busy = false; say(String(error.message || error)); }
+}
+
+async function protect() {
+  if (!item || busy) { return; }
+  const itemNo = item.itemNo, wasRevealed = revealed;
+  blank(); item = null;
+  try {
+    const state = await post("api/protect", {itemNo: itemNo, revealed: wasRevealed});
+    await refreshState();
+    await open(state.next);
+  } catch (error) { say(String(error.message || error)); }
+}
+
+canvas.addEventListener("mousemove", event => {
+  if (!item || !revealed) { return; }
+  const r = canvas.getBoundingClientRect();
+  const w = wordAt((event.clientX - r.left) / zoom, (event.clientY - r.top) / zoom);
+  const key = w ? w.key : null, tip = el("tip");
+  if (w) {
+    tip.textContent = w.withheld ? "withheld: dark region" : w.text;
+    tip.style.left = (event.clientX + 12) + "px"; tip.style.top = (event.clientY + 14) + "px"; tip.style.display = "block";
+  } else { tip.style.display = "none"; }
+  if (key !== hoverKey) { hoverKey = key; refreshCounts(); draw(); }
+});
+canvas.addEventListener("mouseleave", () => { el("tip").style.display = "none"; });
+canvas.addEventListener("click", event => {
+  if (!item || !revealed) { return; }
+  const r = canvas.getBoundingClientRect();
+  const px = Math.round((event.clientX - r.left) / zoom), py = Math.round((event.clientY - r.top) / zoom);
+  if (mode === "missingText") {
+    const near = missing.findIndex(m => Math.abs(m[0] - px) <= 8 && Math.abs(m[1] - py) <= 8);
+    if (near >= 0) { missing.splice(near, 1); } else { missing.push([px, py]); }
+    refreshCounts(); draw();
+    return;
+  }
+  const w = wordAt(px, py);
+  if (w) { toggleMark(w.key); }
+});
+
+document.addEventListener("keydown", event => {
+  if (event.target === el("note")) { if (event.key === "Escape") { el("note").blur(); } return; }
+  if (event.ctrlKey || event.altKey || event.metaKey) { return; }
+  const key = event.key.toLowerCase();
+  const act = {" ": reveal, g: () => verdict("good"), b: () => verdict("bad"), s: () => verdict("skip"), p: protect,
+    t: () => { showBoxes = !showBoxes; draw(); }, "+": () => { zoom = Math.min(4, zoom + 0.25); draw(); }, "=": () => { zoom = Math.min(4, zoom + 0.25); draw(); },
+    "-": () => { zoom = Math.max(0.5, zoom - 0.25); draw(); }, u: () => { const n = Number(el("itemNo").textContent); if (n > 1) { open(n - 1); } },
+    "/": () => el("note").focus()}[key];
+  const m = MODES.find(x => x[1] === key), r = TOGGLES.find(x => x[1].toLowerCase() === key);
+  if (act) { event.preventDefault(); act(); }
+  else if (m) { setMode(m[0]); }
+  else if (r) { toggleReason(r[0]); }
+});
+
+for (const [name, key, label] of MODES) {
+  const b = document.createElement("button"); b.dataset.name = name; b.textContent = key + "  " + label;
+  b.addEventListener("click", () => setMode(name)); el("modes").appendChild(b);
+}
+for (const [name, key, label] of TOGGLES) {
+  const b = document.createElement("button"); b.dataset.name = name; b.textContent = key + "  " + label;
+  b.addEventListener("click", () => toggleReason(name)); el("reasons").appendChild(b);
+}
+el("reveal").addEventListener("click", reveal); el("protect").addEventListener("click", protect);
+el("boxes").addEventListener("click", () => { showBoxes = !showBoxes; draw(); });
+el("zoomIn").addEventListener("click", () => { zoom = Math.min(4, zoom + 0.25); draw(); });
+el("zoomOut").addEventListener("click", () => { zoom = Math.max(0.5, zoom - 0.25); draw(); });
+el("back").addEventListener("click", () => { const n = Number(el("itemNo").textContent); if (n > 1) { open(n - 1); } });
+el("good").addEventListener("click", () => verdict("good")); el("bad").addEventListener("click", () => verdict("bad")); el("skip").addEventListener("click", () => verdict("skip"));
+setMode("wrongText");
+refreshState().then(() => open(info.next)).catch(error => say(String(error.message || error)));
+</script>
+</body>
+</html>

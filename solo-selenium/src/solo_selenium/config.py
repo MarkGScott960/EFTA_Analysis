@@ -34,9 +34,10 @@ COMMITTED_KEYS = {
     "layer1MaxErrorRate": (int, float, type(None)),
     "layer1Derive": (dict, type(None)),
     "protectedPages": (dict, type(None)),
+    "review": (dict, type(None)),
 }
 OPTIONAL_COMMITTED_KEYS = {"layer0Expected", "withdrawnCheck", "listingProbe", "objectsPilot",
-                           "layer1", "layer1MaxErrorRate", "layer1Derive", "protectedPages"}
+                           "layer1", "layer1MaxErrorRate", "layer1Derive", "protectedPages", "review"}
 PROVISIONAL_DIR = "provisional"
 WITHDRAWN_KEYS = {"urlPattern": str, "robotsUrl": str, "pauseSeconds": (int, float),
                   "timeoutSeconds": (int, float), "pilotSize": int, "maxConsecutiveErrors": int}

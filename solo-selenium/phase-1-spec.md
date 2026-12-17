@@ -1,6 +1,6 @@
 # Phase 1 spec: pages
 
-Version 0.4, 2026-12-17. Author and owner: Mark Scott. Status: built and tested on synthetic PDFs, and rehearsed on the S-1 sample; not yet run on the release. Version 0.4 records the rulings of the phase 1 review (`docs/decisions/2026-12-17-phase-1-review.md`); where it differs from version 0.3, version 0.4 is what the code does.
+Version 0.5, 2026-12-17. Author and owner: Mark Scott. Status: built, tested on synthetic PDFs, and run on the release on 2026-12-17 (`reports/layer1-summary.md`; findings in the decision record, section 7); the recomputation check (acceptance 6) is still to run. Version 0.5 corrects three statements the full run showed to be wrong (the stamp prediction in sections 5 and 9, the cost, and the meaning of `cropDiffers`). Version 0.4 records the rulings of the phase 1 review (`docs/decisions/2026-12-17-phase-1-review.md`); where it differs from version 0.3, version 0.4 is what the code does.
 
 Read first: `scope.md`, `scope-decisions.md` (D1, D2), `phase-0-spec.md` sections 2, 6, and 7 (conventions, runner, schemas), and the two pilot reports this spec rests on: `reports/word-pilot.md` and `reports/objects-pilot.md`.
 
@@ -72,6 +72,8 @@ Derive stage (`layer1-derive`), computed from the tables above with the threshol
 
 What the tables capture (decided 2026-12-17). The aim is everything a PDF offers except the pixels of its images, which stay unstored because the files are public and `files.sha256` and `images.sha256` let anyone verify a copy. With the tables and a copy of the DOJ file, the PDF can be written again exactly; with the tables alone, it can be written with its text layer, paths, and stamp, and a blank where each image was. `chars` and `pdfObjects` are the two large tables; `layer1.storeChars` and `layer1.storePdfObjects` in `config.yaml` leave them empty. No stage reads an object that a later save of the file replaced.
 
+Known fault in `pages.cropDiffers` (found in the full run, not yet ruled on): the flag is true for 103,814 pages, and on every one of them the page and the media box have the same size. On a synthetic PDF the flag is true when the media box does not start at x = 0 and there is no crop box at all, and false when it starts only at another y. So the flag does not mean what its name says; until it is replaced, treat it as "the reader reports the page's box at a horizontal offset". The boxes themselves are in `pdfObjects`, so a correct measure can be derived without reading a PDF again. Positions of words and drawings are not affected: they are measured from the top left of the page as displayed.
+
 A page that cannot be read keeps its row in `pages`, with `readError` set and the other columns null, and has a row in `layer1ReadErrors`. A file that cannot be opened has a row in `layer1ReadErrors` with page 0 and no row in `fileMetadata`.
 
 ## 4. The text-source register
@@ -83,7 +85,7 @@ A page that cannot be read keeps its row in `pages`, with `readError` set and th
 1. A stamp candidate is a word, or two adjacent words on one line, that reads `EFTA` followed by 8 digits.
 2. The page's stamp is the candidate that is drawn visibly. If several are visible, the one nearest the bottom of the page. If none is visible, the candidate nearest the bottom of the page, and the page is counted in the summary as "stamp found only in invisible text".
 3. Every candidate is a row of `stamps`. The words of the candidates that carry the chosen stamp's number are the page's stamp words: they keep their rows in `words`, and the counts in `pageTextMeasures` leave them out. A stamp-shaped word with another number is ordinary text.
-4. A missing stamp or a mismatch is recorded on `pages`, never treated as an error. The six overlap files of layer 0 will produce mismatches by design.
+4. A missing stamp or a mismatch is recorded in `pageTextMeasures`, never treated as an error. Corrected after the full run: versions up to 0.4 said the six overlap files of layer 0 would produce mismatches. They do not. No page of the release has a stamp that differs from its expected number; 38 pages have no stamp at all (37 in set 09, 1 in set 08). The five set 09 overlap files have 37 pages between them and differ from every other file in the set (laid out for fast web viewing, with XMP metadata and a trailer ID; four needed repair to open), so the count agrees with those files being unstamped; the stamp table has not been joined to them page by page.
 5. The assumption behind step 2 (visible text is the stamp) is tested, not trusted: the summary reports, per set, the share of visible characters that belong to stamp words, and what the rest is.
 
 ## 6. Protected pages (provisional in phase 1)
@@ -121,13 +123,13 @@ Decided 2026-12-17: page kind is validated only on pages that are not protected,
 1. Every readable file in layer 0 (1,380,873) has a row in `fileMetadata` or a whole-file row in `layer1ReadErrors`, and never both. For every file opened, the SHA-256 as read equals layer 0.
 2. `pages` has one row for every page of every file opened; with no errors that is 2,733,143, of which 2,732,106 are in included files.
 3. For every page, `pageTextMeasures.wordCount` plus the stamp words equals the page's rows in `words`; the rows of `chars` equal the characters the text runs report; no row of `pdfObjects` stores the content of a picture.
-4. Stamps: the summary reports found, matched, mismatched, and missing by set. Expected from S-1: found and matched on essentially every page; the layer 0 overlap files account for the mismatches.
+4. Stamps: the summary reports found, matched, mismatched, and missing by set. Expected from S-1: found and matched on essentially every page. Result of the full run: 2,733,105 of 2,733,143 found and matched, none mismatched, 38 not found (section 5, item 4).
 5. `images.sha256` is present for every image row, and `images` rows per page match `pages.imageCount`.
 6. `launchers\check-layer1.bat` recomputes the stage and gets the recorded content hashes.
 7. `reports/layer1-summary.md` exists: counts by set, pages without text, the stamp figures, image and drawing figures, the visible-text check of section 5, protected-page counts, and the layer 0 gaps.
 8. `pytest` passes on Windows and Linux, including the standing tests (every readable file opened or in the errors table; no write under the data root; no protected page in any sample) and the golden hashes.
 
-Expected cost: to be read from the layer 1 pilot report, which projects time and the size of every table, `chars` and `pdfObjects` included.
+Cost of the full run (2026-12-17, 15 workers): 17.05 worker-hours of reading, 39.0 GB under `data/layer1` (`chars` 21.9, `spans` 6.0, `pdfObjects` 5.6, `words` 4.4), and a peak of 1,321 MB in one worker. The pilot had projected 46 GB and 728 MB; `words` has 472.7 million rows against 431 million projected.
 
 ## 10. Decisions
 

@@ -5,6 +5,7 @@ import sys
 from . import io as ssio
 from .codebook import render_codebook
 from .config import ConfigError, load_config
+from .protected import ProtectedListError
 from .runner import RunnerError, StageStop, run_stage
 
 
@@ -31,6 +32,13 @@ def main(argv=None):
     summary.add_argument("--pilot", action="store_true", help="report on the pilot tables: reports/layer1-pilot.md")
     counts = commands.add_parser("layer1-counts", help="print rows and a column sum of pages and words, read with DuckDB")
     counts.add_argument("--pilot", action="store_true")
+    sample = commands.add_parser("review-sample", help="draw and freeze a review sample under data/labels/samples")
+    sample.add_argument("sampleId", help="a new ID: lower-case letters, digits, hyphens")
+    sample.add_argument("--perSet", type=int, default=None, help="pages per data set (default: config.yaml review.perSet)")
+    sample.add_argument("--pilot", action="store_true", help="draw from the pilot tables (with --provisional)")
+    review = commands.add_parser("review", help="open the review tool on a sample; this machine only")
+    review.add_argument("sampleId")
+    review.add_argument("--noBrowser", action="store_true", help="print the address and open nothing")
     args = parser.parse_args(argv)
 
     try:
@@ -75,13 +83,20 @@ def main(argv=None):
         elif args.command == "layer1-counts":
             from .stages.layer1_summary import layer1_counts
             print(" ".join(str(value) for value in layer1_counts(config, "pilot" if args.pilot else "layer1")))
+        elif args.command == "review-sample":
+            from .review.sample import draw_sample
+            path = draw_sample(config, args.sampleId, familyName="pilot" if args.pilot else "layer1", perSet=args.perSet)
+            print(f"Wrote {path}")
+        elif args.command == "review":
+            from .review.launch import run_review
+            return run_review(config, args.sampleId, openBrowser=not args.noBrowser)
         elif args.command == "listing-probe":
             from .stages.listing_probe import run_listing_probe
             print(f"Wrote {run_listing_probe(config)}")
     except StageStop as stop:
         print(str(stop))
         return stop.exitCode
-    except (ConfigError, RunnerError, FileNotFoundError) as exc:
+    except (ConfigError, RunnerError, FileNotFoundError, ProtectedListError) as exc:
         print(f"Stopped: {exc}")
         return 2
     except KeyboardInterrupt:

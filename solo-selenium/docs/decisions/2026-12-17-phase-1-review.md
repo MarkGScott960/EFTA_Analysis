@@ -78,9 +78,22 @@ Constraints that hold for the tool, from rulings already made (not new decisions
   renders.
 - Labels are written under `data/labels`, which is never committed.
 
-Proposed and not yet ruled on: a local page opened in the browser, with no new dependencies; keyboard keys for
-good, bad, and skip; reviews start only from files with no listed page; wide use waits for protected-page
-definition version 1, because version 0 is known to miss some photographs with noisy hidden text.
+Rulings on the design, 2026-12-17 (second session; options and reasons are in that chat):
+
+| Item | Question | Options | Ruling |
+|---|---|---|---|
+| R1 | Form | A local browser page served by Python's standard library; a Tkinter window | The browser page, with guards: it listens on 127.0.0.1 only, the address carries a random token, page images are sent from memory and marked not to be cached or stored, and the launcher opens a private window with extensions off. No new dependencies. The assistant uses no screen or browser tool on Mark's machine in this project |
+| R2 | Words whose box lies on a dark region (possible text under a redaction) | Show every word; withhold the text of such words | Withhold. The tool measures, locally, how dark the pixels inside each word box are; for a mostly dark box the word's text is never sent to the browser and the box is marked "withheld: dark region". Such boxes can still be labeled, and they are counted |
+| R3 | Photographs that version 0 of the protected-page definition misses | Show each page at once; show a small thumbnail first | Thumbnail first, one key to reveal, on until definition version 1 is final. A second key, "should be protected", blanks the page at once, never shows it again, and logs its key for version 1 |
+| R4 | What a label means | A page verdict only; a page verdict plus the individual wrong boxes | Both, the slower and more detailed form, so that word-level figures are available from the first sample. Good: every box sits on its word and no wrong word was seen. Bad: anything else, with reasons. The reviewer clicks each wrong box, and the label stores the keys of those words |
+| R5 | Reason list | The four starting reasons; additions | Wrong text, wrong position, missing text, extra text (words where the image has none), text in dark region, not a document, other; several may be chosen; plus a free note |
+| R6 | Sampling | Simple random; by data set; by data set and text-quality band | By data set, one random page per sampled file, only from files with no listed page; frozen under `data/labels` with its seed and inclusion probabilities; marked exploratory, not a D3 sample. First sample: 50 pages per set (600). Amended after the full run, which left few clean files in the small sets (17 in set 02, 2 in set 03, 36 in set 04, 43 in set 05, 7 in set 06, 8 in set 07; options: accept about 413 pages, draw several pages per clean file, or drop the clean-file rule there): where a set has fewer than 50 clean files, every clean file is used and the 50 pages are shared out evenly among them, with each page's probability recorded. Pages of one file are not independent, and in set 03 all 50 come from two files |
+| R7 | Label storage | | An append-only log under `data/labels`, one line per decision: item key, verdict, reasons, wrong-word keys, note, time, tool version, sample ID, and the layer 1 run the item was drawn from. A relabel is a new line. About 5% of items are shown a second time, unannounced, to measure the reviewer's consistency |
+| R8 | Wide use | Wait for definition version 1; build now and use narrowly | Build now; use only on the R6 samples with the R3 guards; wide use waits for version 1 |
+
+Not yet ruled on: whether a reviewer's "should be protected" reports also feed the gate itself (a second source for
+the list), or only the design of version 1; and the threshold that makes a word box "mostly dark" (R2), which is
+to be set on synthetic pages first and stated in `config.yaml`.
 
 ## 4. Pilot findings recorded
 
@@ -101,9 +114,8 @@ definition version 1, because version 0 is known to miss some photographs with n
 
 1. The protected-page thresholds (a table of candidate rules is now in the pilot report), and a pixel-based
    measure for definition version 1.
-2. The review tool (rulings in section 3c): its design is not yet settled and nothing is built. Open: the form
-   (a local browser page is proposed), the final reason list, how items are sampled, and whether wide use waits
-   for protected-page definition version 1.
+2. The review tool: designed (rulings R1 to R8 in section 3c), not yet built. Open: whether reviewer reports feed
+   the gate, and the dark-box threshold.
 3. What each later save of a file changed (two or three end-of-file markers per file). `fileMetadata.eofOffsets`
    gives the size of each save.
 4. Whether a GPU engine is ever allowed for OCR, and which phase compares DOJ's layer with OCR by position
@@ -111,11 +123,33 @@ definition version 1, because version 0 is known to miss some photographs with n
 5. The legal question on holding the copy: to counsel or the university.
 6. Carried from the review and still open: the method for the withdrawn-file check, a backup of the raw release,
    the IRB determination, and the license for the datasets.
-7. Not yet verified at the time of this record: the final 88 tests on Windows (the cross-system check of the
+7. Not yet verified at the time of this record (since done, 2026-12-17: 88 tests passed on Windows, the launchers
+   ran, and the memory and `cropDiffers` readings are in section 7; the R scripts are still unrun): the final 88 tests on Windows (the cross-system check of the
    regenerated golden hashes); the R scripts and the `.bat` launchers, which were written but never run by the
    assistant; the memory reading on Windows; and the corrected `cropDiffers` flag on real data.
+8. Raised by the full run (section 7): what to do about `pages.cropDiffers` (F2), and whether to join the stamp table
+   to the overlap files to settle F3 page by page.
 
 ## 6. Where the rulings were applied
 
 `phase-1-spec.md` version 0.4, `scope.md` version 1.1, and `scope-decisions.md` (D1, D2, D3), all on 2026-12-17.
 The proposal that preceded them is `docs/phase-1-doc-changes-proposed.md`.
+
+## 7. Full run of layer 1, 2026-12-17: findings
+
+Runs: read `20261217T182734Z-layer1Read-807323`, derive `20261217T200834Z-layer1Derive-429ed5`, protected pages
+`20261217T201108Z-protectedPages-302a23`, all from commit `9ea1d6e5`, on layer 0 run
+`20261217T181457Z-layer0Files-98d32c` (content hashes `089f849a` and `8f5ab143`, check passed). Figures are from
+`reports/layer1-summary.md` and from two count-only queries on `pages` and `fileMetadata` that Mark approved.
+
+| # | Finding | Status |
+|---|---|---|
+| F1 | Every acceptance check with a pass rule passed: 1,380,873 files opened, none failed, every hash as read equals layer 0; 2,733,143 pages, none unreadable; no error rows in any stage. Characters counted from text runs and from words differ on 3,561 pages, which the report notes and does not count as a failure | Accepted as the result. `check-layer1.bat` (acceptance 6) is still to run |
+| F2 | `pages.cropDiffers` is true on 103,814 pages (3.8%; 54% of set 01, 6.3% of set 09, 8,054 of the 8,067 pages rotated 270 degrees). On all of them the page and the media box have the same size. On a synthetic PDF the flag turns true when the media box starts at an x other than 0 with no crop box present, and stays false for an offset in y only. The flag is therefore still wrong: it reports a horizontal offset of the box as the reader gives it, not a crop. Word and drawing positions are measured from the top left of the displayed page and are not affected | Open: leave the column and document it, with a correct measure derived later from the boxes in `pdfObjects` (no PDF is read again); or fix the reader, which means a new logic version and a full re-read |
+| F3 | The spec predicted stamp mismatches from the six overlap files. There are none. 38 pages have no stamp: 37 in set 09 and 1 in set 08. The five set 09 files whose page count runs past the next file number have exactly 37 pages; all five are laid out for fast web viewing and carry XMP metadata and a trailer ID, four needed repair to open, and 32 of their pages have no visible character and draw either nothing or only an image. In set 08 one page of one repaired file has no visible character. The stamp table itself was not joined to these files | `phase-1-spec.md` 0.5 corrected. These files were produced differently from the rest of the release and were given one number each |
+| F4 | 3,842 pages have no image and visible text besides the stamp (1 in set 02, 438 in set 08, 2,523 in set 09, 876 in set 10, 4 in set 11), on average 16 to 25 visible characters. Having no image they cannot be listed by definition version 0, so they can appear in review samples | Noted. What they are is not known; nothing has been looked at |
+| F5 | Peak memory of one worker: 1,321 MB (pilot: 728). The same figure in sets 09 to 11 is one process's lifetime peak carried forward, so it was reached once. 15 workers at that peak is 20 GB of 34.3 | Noted for later stages; no change |
+| F6 | Size and time: 39.0 GB (projected 46.3), 17.05 worker-hours of reading. `words` 472.7 million rows (projected 431 million), `chars` 3.07 billion | Recorded in `phase-1-spec.md` section 9 |
+| F7 | Protected pages, version 0: 216,053 pages (7.9%) in 127,611 files (9.2%); `noText` 170,885 and `lowText` 45,168. In sets 01, 02, and 03 over 92% of files hold a listed page | Led to the amendment of R6 |
+| F8 | Smaller: one page in set 08 paints its image a different number of times than it refers to it (the one-row difference between `images` and `imagePaints`); 17 images in set 09 are JPEG in color, at up to 300 dpi; one box-shaped, mid-gray vector drawing exists in set 09, the only one in the release; no annotation, form field, or link anywhere | Noted |
+

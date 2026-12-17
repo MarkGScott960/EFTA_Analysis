@@ -99,3 +99,13 @@ protectedPages:
   definitionVersion: 0
   minWordBoxCoverage: 0.02
   minAlphaWordShare: 0.3
+
+# The review tool (docs/decisions/2026-12-17-phase-1-review.md section 3c). It reads the layer 1 tables and
+# writes only labels, under data/labels. No stage depends on these settings.
+review:
+  perSet: 50                  # pages per data set in a sample, one page per sampled file
+  repeatShare: 0.05           # share of a sample shown a second time, unannounced, to measure consistency
+  darkPixelLevel: 96          # a pixel darker than this (0 black, 255 white) counts as dark
+  darkBoxMinShare: 0.5        # a word whose box is at least this dark is withheld: its text is never shown
+                              # (provisional: set on synthetic pages; printed words measure about 0.1 to 0.35)
+  thumbnailDivisor: 8         # the first view of a page keeps every 8th pixel of every 8th row

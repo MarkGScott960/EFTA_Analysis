@@ -1,0 +1,63 @@
+{
+  "checkMismatches": [],
+  "configHash": "ba751ac5a9095b9fdbc5db44f3d213a271869e38814142d6fbcde5f903793d37",
+  "endedAt": "2026-12-17T18:18:14Z",
+  "exitCode": 0,
+  "fingerprint": "cf5b04c1eadcb05360ab022134082521759f1021d5f6557642d435bb48d9b93e",
+  "gitCommit": "9ea1d6e54d122ba8b84ff28d8266a099bf862cf9b0e643dbb69f8f9b4ff3384a",
+  "gitPathsChecked": [
+    "src",
+    "schemas",
+    "reference",
+    "config.yaml",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "gitTreeClean": true,
+  "inputHashes": {
+    "manifest": "65033fe2353a3ff8fce36e934a086429a0983be441dad6036339abeea3b4fa0a"
+  },
+  "libraryVersions": {
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "pymupdf": "1.28.2",
+    "python": "3.15.3",
+    "pyyaml": "6.0.5"
+  },
+  "logicVersion": 1,
+  "mode": "check",
+  "notes": {},
+  "parts": {},
+  "partsFromEarlierRuns": [
+    "dataSet=Data_Set_00/part-00000",
+    "dataSet=Data_Set_01/part-00000",
+    "dataSet=Data_Set_02/part-00000",
+    "dataSet=Data_Set_03/part-00000",
+    "dataSet=Data_Set_04/part-00000",
+    "dataSet=Data_Set_05/part-00000",
+    "dataSet=Data_Set_06/part-00000",
+    "dataSet=Data_Set_07/part-00000",
+    "dataSet=Data_Set_08/part-00000",
+    "dataSet=Data_Set_09/part-00000",
+    "dataSet=Data_Set_10/part-00000",
+    "dataSet=Data_Set_11/part-00000",
+    "dataSet=Data_Set_12/part-00000"
+  ],
+  "provisional": false,
+  "requiresCleanTree": true,
+  "runId": "20261217T181810Z-layer0Files-4baea4",
+  "schemaVersions": {
+    "files": 1,
+    "gaps": 1,
+    "layer0FilesErrors": 1
+  },
+  "stage": "layer0Files",
+  "stageConfigHash": "a585431382fa51ff83f90691a4a960b9e58cbee450de5a13d3eb5bb6289ab448",
+  "stageConfigKeys": [
+    "excludedSets",
+    "numberingArtifacts"
+  ],
+  "startedAt": "2026-12-17T18:18:10Z",
+  "status": "complete",
+  "workers": 15
+}

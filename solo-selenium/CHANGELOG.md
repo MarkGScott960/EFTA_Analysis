@@ -2,7 +2,7 @@
 
 All notable changes to solo-selenium. Dates are year-month-day.
 
-## Unreleased (phase 1, built 2026-12-17; not yet run on the release)
+## Unreleased (phase 1, built and run on the release 2026-12-17)
 
 ### Added
 
@@ -22,6 +22,14 @@ All notable changes to solo-selenium. Dates are year-month-day.
   `layer1-summary.md`.
 - Golden set: three PDFs written byte by byte, and `tests/fixtures/golden-hashes.json`, the table
   hashes they must give on every operating system.
+- The review tool (`solo_selenium.review`; commands `review-sample` and `review`; launchers
+  `review-sample.bat` and `review.bat`): a page beside its word boxes, for one person to label, on this
+  machine only. Samples are drawn by data set from files with no listed page and frozen under
+  `data/labels/samples`; labels are append-only logs under `data/labels`. Pages come from the shared
+  page-image function, open as a coarse thumbnail, and are never stored; the text of a word on a mostly
+  dark region is never sent to the browser. Settings: `review` in `config.yaml`. Rulings R1 to R8 are in
+  `docs/decisions/2026-12-17-phase-1-review.md`, section 3c. Tested on synthetic PDFs; the page itself
+  had not been opened in a browser when this was written.
 - Schema fields `partitionBy` (a `textSource` folder above `dataSet`) and `tableTier` (a cap on the
   release tier of a whole table). All layer 1 tables have `tableTier: 1`.
 
@@ -51,13 +59,23 @@ All notable changes to solo-selenium. Dates are year-month-day.
 - The page-image function always renders; `pageObjectMeasures.decodeSafe` is removed.
 - Protected pages: `lowText` needs both thresholds (0.02 coverage, 0.3 word share), set from the pilot.
 
-### To do before the full run
+### Run on the release, 2026-12-17
 
-- Move `data/layer0` (and the three layer 0 run records of 2026-12-17) aside and run layer 0 again
-  from committed code; the content hashes must again start `089f849a` (files) and `8f5ab143` (gaps).
-- Run the test suite on Windows; `test_golden_hashes` is the cross-system check.
-- Commit, then run layer 0 and the three layer 1 stages for real (two pilots have run; their
-  rulings are in `docs/decisions/2026-12-17-phase-1-review.md`).
+- Layer 0 was rebuilt from committed code (content hashes `089f849a` and `8f5ab143`; check passed), then the
+  three layer 1 stages ran with no error rows: 1,380,873 files, 2,733,143 pages, 39.0 GB, 216,053 protected pages
+  (definition version 0). Results: `reports/layer1-summary.md`; findings:
+  `docs/decisions/2026-12-17-phase-1-review.md`, section 7. `phase-1-spec.md` is version 0.5.
+- The review sample draws several pages per clean file where a set has fewer clean files than pages wanted.
+
+### Known faults
+
+- `pages.cropDiffers` does not mean what its name says: it is true where the media box starts at an x other than
+  0, whether or not there is a crop box (103,814 pages, all with page and media box of the same size). Not yet
+  ruled on; see the decision record, section 7, F2.
+
+### Still to do
+
+- `launchers\check-layer1.bat` (acceptance 6; takes as long as the read stage) and `launchers\check-r-layer1.bat`.
 
 ## 0.1.0 (phase 0, closed 2026-12-17)
 
