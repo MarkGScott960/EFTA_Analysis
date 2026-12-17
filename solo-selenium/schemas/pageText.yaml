@@ -1,0 +1,38 @@
+table: pageText
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per page per text source: the page's text as the source gives it, so it never has to be rebuilt from words. Pages the reader failed on have no row. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: text
+    type: string
+    kind: stored
+    definition: "The page's text as the source gives it, stamp included, in the source's own order. Never leaves the working tier. Until redaction boxes exist, treated as possibly containing redacted content."
+    tier: 1
+  - name: wordRows
+    type: int32
+    kind: derived
+    definition: "Number of rows the page has in words for this text source."
+    tier: 3

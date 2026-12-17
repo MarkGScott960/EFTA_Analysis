@@ -1,0 +1,101 @@
+# config.yaml -- committed defaults. Everything that defines a run lives here.
+# Machine settings (dataRoot, workers) live in config.local.yaml, which is git-ignored.
+# Relative paths are relative to this folder.
+
+excludedSets: [Data_Set_00]
+manifestPath: ../audit-log/outputs/manifest.csv
+# null: the first layer 0 run prints the manifest's hash and stops; paste it here.
+# After that, layer 0 refuses to run if the manifest's hash differs.
+manifestSha256: 65033fe2353a3ff8fce36e934a086429a0983be441dad6036339abeea3b4fa0a
+# Gaps that are numbering artifacts by decision, not by rule. Each needs a reason.
+numberingArtifacts:
+  - dataSet: Data_Set_12
+    afterFileId: 2731852
+    reason: jump to 20 late-numbered files
+dataDir: data
+maxPagesPerFile: null         # null means no cap
+seed: 20261215
+filesPerPart: 500             # files per output part in stages that read PDFs
+maxErrorRate: 0.01            # a stage ends non-zero when failed files / files exceeds this
+
+# Figures layer 0 is expected to reproduce (phase-0-spec.md section 8).
+# A mismatch is reported as a finding in reports/layer0-summary.md; it does not stop the run.
+layer0Expected:
+  filesRows: 1381152
+  includedRows: 1380868
+  gapPagesBySet:
+    Data_Set_01: 13
+    Data_Set_02: 9
+    Data_Set_03: 436
+    Data_Set_04: 96
+    Data_Set_05: 2
+    Data_Set_08: 19
+    Data_Set_09: 51
+  numberingArtifactPagesBySet:
+    Data_Set_04: 40554
+    Data_Set_11: 7191
+    Data_Set_12: 125663
+  overlapRows: 1
+  consecutiveNumberOverlapRows: 5
+  betweenSetsPages: 56
+
+# Word-extraction pilot (P0-10): the S-1 sample, redrawn with the same rules and seed.
+wordPilot:
+  perSet: 2000
+  longPerSet: 200
+  runs: 150
+  runLength: 10
+  longFilePages: 20
+  maxPagesPerFile: 300
+  expectedSampleSize: 17844
+
+# Withdrawn-file check (P0-11). Status requests only; no file is downloaded.
+# The identifying userAgent, and cookieFile if Mark decides to use one, live in config.local.yaml.
+withdrawnCheck:
+  urlPattern: "https://www.justice.gov/epstein/files/DataSet%20{setNumber}/{fileName}"
+  robotsUrl: "https://www.justice.gov/robots.txt"
+  pauseSeconds: 15            # the longer of this and the site's Crawl-delay is used
+  timeoutSeconds: 30
+  pilotSize: 100
+  maxConsecutiveErrors: 3
+
+# Listing-page probe: a few listing pages of one small set, to see whether listings can
+# stand in for per-file requests. Uses withdrawnCheck's robotsUrl, pause, and timeout.
+listingProbe:
+  urlPattern: "https://www.justice.gov/epstein/doj-disclosures/data-set-{setNumber}-files?page={page}"
+  setNumber: 12
+  pages: [0, 1]
+
+# Objects pilot (phase 1 scoping): counts and times on the S-1 sample; writes no table.
+# Rendering and image decoding are timed in memory on renderSets only; nothing rendered is kept.
+objectsPilot:
+  maxPagesPerFile: 300
+  renderPagesPerFile: 5
+  renderDpi: [100, 300]
+  renderSets: [6, 7, 8, 9, 10, 11, 12]
+
+# Layer 1 (phase-1-spec.md). The read stage opens every readable PDF outside the test folders.
+layer1:
+  pagesPerPart: 2000          # a part closes at this many pages; a longer file spans parts.
+                              # With chars stored, one worker peaks near 0.5 GB at 2,000 pages and 1 GB at 5,000.
+  storeWordFontSize: true     # words.fontSize; false stores nulls (kept: the pilot projects 0.6 GB)
+  storeChars: true            # the chars table, one row per character; false leaves it empty
+  storePdfObjects: true       # the pdfObjects table (every object and non-image stream); false leaves it empty
+layer1MaxErrorRate: 0.001     # the read stage ends non-zero when error rows / files exceeds this
+
+# Thresholds of the derive stage. Changing one means re-running layer1-derive, not re-reading PDFs.
+layer1Derive:
+  hasTextMinChars: 20                 # hasText: more characters than this, stamp excluded (D2)
+  alphaWordMinLetters: 2              # alphaWordShare counts words of 2 to 15 letters (D2)
+  alphaWordMaxLetters: 15
+  fullPageImageMinCoverage: 0.8       # fullPageImage (D2)
+  standardDrawingMinAreaShare: 0.5    # a standard drawing covers at least half the page
+  lightFillMinLuminance: 500          # and is at least this bright, in thousandths (provisional; set from the pilot)
+
+# The protected-page list (phase-1-spec.md section 6). Version 0 is provisional.
+# lowText lists a page with an image whose text is below both thresholds (ruled 2026-12-17 from the
+# layer 1 pilot report: the middle of three candidate rules). null: that threshold is not asked for.
+protectedPages:
+  definitionVersion: 0
+  minWordBoxCoverage: 0.02
+  minAlphaWordShare: 0.3

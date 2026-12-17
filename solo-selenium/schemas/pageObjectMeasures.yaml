@@ -1,0 +1,42 @@
+table: pageObjectMeasures
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo]
+tableTier: 1
+description: "One row per page: judgments about the page's image and drawings, computed by the derive stage with the thresholds in config.yaml (layer1Derive). A page the reader failed on has nulls. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: largestImageCoverage
+    type: float32
+    kind: derived
+    definition: "Area of the largest image paint over the page area; 0 when no image is painted."
+    tier: 3
+  - name: fullPageImage
+    type: bool
+    kind: derived
+    definition: "largestImageCoverage is at least layer1Derive.fullPageImageMinCoverage (0.8)."
+    tier: 3
+  - name: imageDpi
+    type: float32
+    kind: derived
+    definition: "Resolution of the page image: its pixel width over its painted width in inches. Null unless the page has exactly one image, painted once."
+    tier: 3
+  - name: drawingsAreStandard
+    type: bool
+    kind: derived
+    definition: "The page has exactly one drawing, and it is a fill at least as bright as layer1Derive.lightFillMinLuminance that covers at least layer1Derive.standardDrawingMinAreaShare of the page."
+    tier: 3

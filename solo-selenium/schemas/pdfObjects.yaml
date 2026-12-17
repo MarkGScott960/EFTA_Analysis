@@ -1,0 +1,52 @@
+table: pdfObjects
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, xref]
+tableTier: 1
+description: "One row per object of a PDF in its latest saved state: the object's own description as text and, for streams that are not pictures, the stream's content. With the image streams from a copy of the DOJ file, these rows are enough to write the PDF again. Objects that a later save replaced are never read. Image pixels and embedded files are never stored here; their rows carry length and hash only. Empty when config layer1.storePdfObjects is false. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: xref
+    type: int32
+    kind: stored
+    definition: "Object number inside the PDF. 0 is the file's trailer."
+    tier: 3
+  - name: objectText
+    type: string
+    kind: stored
+    definition: "The object's description (its dictionary, array, or value) as PDF text. Null when it could not be read. Working tier: descriptions can hold names and other content."
+    tier: 1
+  - name: streamKind
+    type: string
+    kind: stored
+    definition: "Null when the object has no stream. stored: the stream's content is in streamBytes, decompressed. raw: the stream could not be decompressed, so streamBytes holds it as stored. image: a picture (withheld). embeddedFile: a file attached to the PDF (withheld). internal: the PDF's own packing of objects and its object table (withheld; every object it holds has its own row)."
+    tier: 3
+  - name: streamBytes
+    type: binary
+    kind: stored
+    definition: "Content of the stream when streamKind is stored or raw; null otherwise. Page drawing instructions hold the hidden text of the page, so this never leaves the working tier."
+    tier: 1
+  - name: streamLength
+    type: int64
+    kind: stored
+    definition: "Length in bytes of streamBytes. Null when nothing is stored."
+    tier: 3
+  - name: rawLength
+    type: int64
+    kind: stored
+    definition: "Length in bytes of the stream as stored in the PDF (still compressed). Null when the object has no stream."
+    tier: 3
+  - name: rawSha256
+    type: string
+    kind: stored
+    definition: "SHA-256 of the stream as stored in the PDF, lowercase hex, for checking a rebuilt file against the original. Null when the object has no stream."
+    tier: 1

@@ -1,0 +1,78 @@
+table: stamps
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource, candidateNo]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per stamp candidate: a word, or two neighboring words on one line, that reads EFTA followed by 8 digits. Computed from words by the derive stage; no PDF is opened. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: candidateNo
+    type: int32
+    kind: derived
+    definition: "Number of the candidate on the page, from 1, in word order."
+    tier: 3
+  - name: blockNo
+    type: int32
+    kind: derived
+    definition: "blockNo of the candidate's first word in words."
+    tier: 1
+  - name: lineNo
+    type: int32
+    kind: derived
+    definition: "lineNo of the candidate's first word."
+    tier: 1
+  - name: wordNo
+    type: int32
+    kind: derived
+    definition: "wordNo of the candidate's first word."
+    tier: 1
+  - name: wordCount
+    type: int32
+    kind: derived
+    definition: "1 when one word holds the whole stamp, 2 when EFTA and the digits are separate words."
+    tier: 3
+  - name: stampNumber
+    type: int64
+    kind: derived
+    definition: "The 8 digits as a number."
+    tier: 3
+  - name: isVisible
+    type: bool
+    kind: derived
+    definition: "Every word of the candidate is drawn visibly."
+    tier: 3
+  - name: bottom
+    type: int32
+    kind: derived
+    definition: "Bottom edge of the candidate, in hundredths of a point from the top of the page as displayed."
+    tier: 3
+  - name: isChosen
+    type: bool
+    kind: derived
+    definition: "This candidate is the page's stamp: a visible candidate if there is one, otherwise any; among those, the one nearest the bottom of the page (phase-1-spec.md section 5)."
+    tier: 3
+  - name: matchesChosen
+    type: bool
+    kind: derived
+    definition: "The candidate carries the same number as the chosen one. Words of such candidates are the page's stamp words and are left out of the text counts."
+    tier: 3

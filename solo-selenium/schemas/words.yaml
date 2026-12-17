@@ -1,0 +1,83 @@
+table: words
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource, blockNo, lineNo, wordNo]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per word per text source, with its position. The block, line, and word numbers are the reader's own and identify a word only for one reader version; reference/text-sources.csv records that version and the stage refuses to run with another. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: blockNo
+    type: int32
+    kind: stored
+    definition: "Text block number on the page, as the reader reports it."
+    tier: 1
+  - name: lineNo
+    type: int32
+    kind: stored
+    definition: "Line number within the block."
+    tier: 1
+  - name: wordNo
+    type: int32
+    kind: stored
+    definition: "Word number within the line."
+    tier: 1
+  - name: text
+    type: string
+    kind: stored
+    definition: "The word as read, unchanged. Until redaction boxes exist, treated as possibly containing redacted content."
+    tier: 1
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the word's box, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 1
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the word's box, in the same units."
+    tier: 1
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the word's box, in the same units."
+    tier: 1
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the word's box, in the same units."
+    tier: 1
+  - name: spanNo
+    type: int32
+    kind: stored
+    definition: "Number, within the line, of the text run in spans that holds the middle of the word. Null when the run could not be found."
+    tier: 1
+  - name: isVisible
+    type: bool
+    kind: stored
+    definition: "The word is drawn visibly (filled or stroked), not as hidden text. Taken from the text run that holds the middle of the word. Null when the run could not be found. For an OCR engine's words, null."
+    tier: 1
+  - name: fontSize
+    type: int32
+    kind: stored
+    definition: "Font size of the text run that holds the middle of the word, in hundredths of a point. Null when the run could not be found or font sizes are not stored (config layer1.storeWordFontSize)."
+    tier: 1

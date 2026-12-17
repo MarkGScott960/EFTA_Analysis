@@ -1,0 +1,67 @@
+table: pilotWords
+layer: 1
+schemaVersion: 0
+primaryKey: [dataSet, fileId, pageNo, blockNo, lineNo, wordNo]
+status: pilot only. The schema of the phase 0 word-extraction pilot (named words, version 0, until phase 1); its tables are thrown away. The layer 1 table is words, version 1.
+description: One row per word of a page's text layer, with its position, as the phase 0 pilot wrote it. Positions are in points on the page before rotation.
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: Data set of the file.
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: First EFTA page number of the file.
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: Page number within the file, starting at 1.
+    tier: 3
+  - name: blockNo
+    type: int32
+    kind: stored
+    definition: Text block number on the page, as reported by the text layer reader.
+    tier: 1
+  - name: lineNo
+    type: int32
+    kind: stored
+    definition: Line number within the block.
+    tier: 1
+  - name: wordNo
+    type: int32
+    kind: stored
+    definition: Word number within the line.
+    tier: 1
+  - name: text
+    type: string
+    kind: stored
+    definition: The word as read. Until redaction boxes exist, treated as possibly containing redacted content.
+    tier: 1
+  - name: x0
+    type: float32
+    kind: stored
+    definition: Left edge of the word's box, in PDF points from the left of the page before rotation.
+    tier: 1
+  - name: y0
+    type: float32
+    kind: stored
+    definition: Top edge of the word's box, in PDF points from the top of the page before rotation.
+    tier: 1
+  - name: x1
+    type: float32
+    kind: stored
+    definition: Right edge of the word's box, in PDF points.
+    tier: 1
+  - name: y1
+    type: float32
+    kind: stored
+    definition: Bottom edge of the word's box, in PDF points.
+    tier: 1
+  - name: textSource
+    type: string
+    kind: stored
+    definition: Where the text came from. dojLayer is the text layer in the PDF as DOJ released it.
+    tier: 3

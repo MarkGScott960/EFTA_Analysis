@@ -1,0 +1,2 @@
+textSource,engine,engineVersion,model,settings,renderDpi,license,addedOn,notes
+dojLayer,pymupdf,1.28.2,,textpageFlags=195,,AGPL-3.0-only or commercial (the reader),2026-12-17,"The text layer in the PDFs as DOJ released them, read without OCR. engine and engineVersion name the reader; the layer 1 read stage refuses to run with another reader version or other flags."

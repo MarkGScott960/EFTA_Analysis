@@ -1,0 +1,82 @@
+table: images
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, imageNo]
+tableTier: 1
+description: "One row per image object a page refers to. No image is decoded or stored. Where an image is painted is on pages (the largest image paint). Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: imageNo
+    type: int32
+    kind: derived
+    definition: "Number of the image on the page, from 1, in order of object number, then name."
+    tier: 3
+  - name: xref
+    type: int32
+    kind: stored
+    definition: "Object number of the image inside the PDF."
+    tier: 3
+  - name: name
+    type: string
+    kind: stored
+    definition: "Name the page uses for the image."
+    tier: 3
+  - name: widthPx
+    type: int32
+    kind: stored
+    definition: "Image width in pixels."
+    tier: 3
+  - name: heightPx
+    type: int32
+    kind: stored
+    definition: "Image height in pixels."
+    tier: 3
+  - name: bitsPerComponent
+    type: int32
+    kind: stored
+    definition: "Bits per color component."
+    tier: 3
+  - name: colorSpace
+    type: string
+    kind: stored
+    definition: "Color space as the PDF names it, for example DeviceGray or Indexed. Null when absent."
+    tier: 3
+  - name: encoding
+    type: string
+    kind: stored
+    definition: "Compression filter of the stored image, for example FlateDecode. Null when none."
+    tier: 3
+  - name: hasMask
+    type: bool
+    kind: stored
+    definition: "The image has a separate transparency mask."
+    tier: 3
+  - name: viaForm
+    type: bool
+    kind: stored
+    definition: "The image is reached through a nested form object, not named by the page directly."
+    tier: 3
+  - name: storedBytes
+    type: int64
+    kind: stored
+    definition: "Size in bytes of the image as stored in the PDF (still compressed)."
+    tier: 3
+  - name: sha256
+    type: string
+    kind: stored
+    definition: "SHA-256 of the image bytes as stored in the PDF (still compressed, not decoded), lowercase hex. Two copies of the same picture compressed differently have different values. Working tier for now (decided 2026-12-17)."
+    tier: 1

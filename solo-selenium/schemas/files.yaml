@@ -1,0 +1,96 @@
+table: files
+layer: 0
+schemaVersion: 1
+primaryKey: [dataSet, fileId]
+description: One row per file in the manifest, including excluded files. The frozen input list.
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: Folder of the DOJ release the file was downloaded into, for example Data_Set_09.
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: First EFTA page number of the file, from the file name. Unique among included files; 271 numbers appear in two folders, so the key is dataSet plus fileId.
+    tier: 3
+  - name: fileName
+    type: string
+    kind: stored
+    definition: File name as downloaded, for example EFTA00048963.pdf.
+    tier: 3
+  - name: eftaStart
+    type: int64
+    kind: derived
+    definition: EFTA number of the first page. Equal to fileId.
+    tier: 3
+  - name: eftaEnd
+    type: int64
+    kind: derived
+    definition: EFTA number of the last page (eftaStart plus pageCount minus 1). Null when the page count is unknown or zero.
+    tier: 3
+  - name: pageCount
+    type: int32
+    kind: stored
+    definition: Number of pages, as counted when the manifest was built. Null for files that are not PDFs.
+    tier: 3
+  - name: sizeBytes
+    type: int64
+    kind: stored
+    definition: File size in bytes.
+    tier: 3
+  - name: sha256
+    type: string
+    kind: stored
+    definition: SHA-256 of the file's bytes, lowercase hex.
+    tier: 3
+  - name: isPdf
+    type: bool
+    kind: stored
+    definition: True when the file begins with the PDF signature. Decided by signature, not by name or size.
+    tier: 3
+  - name: included
+    type: bool
+    kind: derived
+    definition: True when the file is part of the corpus that later layers process. False rows are kept so every manifest file is accounted for.
+    tier: 3
+  - name: excludeReason
+    type: string
+    kind: derived
+    definition: "Why an excluded file is excluded: testCopy (in an excluded test folder), notPdf, zeroPages, unreadablePdf, crossSetDuplicate (same number and same content as a kept copy in another set), misfiledConflict (same number as a kept copy in another set but different content), unresolvedDuplicate. Null for included files."
+    tier: 3
+  - name: duplicateOf
+    type: string
+    kind: derived
+    definition: For a crossSetDuplicate row, the dataSet of the kept copy with the same fileId and the same sha256. Null otherwise.
+    tier: 3
+  - name: prevFileId
+    type: int64
+    kind: derived
+    definition: fileId of the nearest included file with a lower number in the same set. Null when there is none.
+    tier: 3
+  - name: nextFileId
+    type: int64
+    kind: derived
+    definition: fileId of the nearest included file with a higher number in the same set. Null when there is none.
+    tier: 3
+  - name: gapBefore
+    type: int64
+    kind: derived
+    definition: Numbers missing between the last page of the preceding file in the same folder and this file's first page, counting every file in the folder whether included or not; 0 when the numbers are continuous or overlap. Null for the first file of a folder, for files in excluded test folders, and when the preceding file's page count is unknown or zero. Includes jumps that the gaps table classifies as numbering artifacts.
+    tier: 3
+  - name: overlapsNext
+    type: bool
+    kind: derived
+    definition: True when the file has more pages than the distance to the next file number in the same folder. Null when the file's page count is unknown or zero and for files in excluded test folders.
+    tier: 3
+  - name: publicStatus
+    type: string
+    kind: derived
+    definition: "Whether the file is on the live DOJ site as of the check date: public, absent, or changed. Null until the withdrawn-file check has run; results are written as a new table version, not as an edit."
+    tier: 3
+  - name: publicStatusCheckedOn
+    type: date32
+    kind: derived
+    definition: Date of the check behind publicStatus. Null until the withdrawn-file check has run.
+    tier: 3

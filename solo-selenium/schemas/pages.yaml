@@ -1,0 +1,142 @@
+table: pages
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo]
+tableTier: 1
+description: "One row per page of every file the read stage opened, as read from the PDF. Nothing here is a judgment: thresholds and the stamp live in pageTextMeasures and pageObjectMeasures. A page the reader failed on keeps its row, with readError set and the other columns null. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: eftaExpected
+    type: int64
+    kind: derived
+    definition: "EFTA number expected on the page: fileId plus pageNo minus 1."
+    tier: 3
+  - name: pageWidth
+    type: int32
+    kind: stored
+    definition: "Page width as displayed (after rotation), in hundredths of a PDF point."
+    tier: 3
+  - name: pageHeight
+    type: int32
+    kind: stored
+    definition: "Page height as displayed, in hundredths of a PDF point."
+    tier: 3
+  - name: rotation
+    type: int32
+    kind: stored
+    definition: "Page rotation in degrees (0, 90, 180, or 270). Every position in the layer 1 tables is already on the rotated page."
+    tier: 3
+  - name: mediaWidth
+    type: int32
+    kind: stored
+    definition: "Width of the page's media box before rotation, in hundredths of a PDF point."
+    tier: 3
+  - name: mediaHeight
+    type: int32
+    kind: stored
+    definition: "Height of the page's media box before rotation, in hundredths of a PDF point."
+    tier: 3
+  - name: cropDiffers
+    type: bool
+    kind: stored
+    definition: "The page's crop box differs from its media box by more than 0.01 point on any side, so only part of the media box is displayed."
+    tier: 3
+  - name: contentLength
+    type: int32
+    kind: stored
+    definition: "Length in bytes of the page's drawing instructions (its content streams, decompressed and joined)."
+    tier: 3
+  - name: contentSha256
+    type: string
+    kind: stored
+    definition: "SHA-256 of those drawing instructions, lowercase hex. Two pages with the same value draw exactly the same things, apart from the images and fonts they refer to."
+    tier: 3
+  - name: visibleCharCount
+    type: int32
+    kind: stored
+    definition: "Characters of the PDF's own text layer that are drawn visibly (filled or stroked), white space not counted."
+    tier: 3
+  - name: invisibleCharCount
+    type: int32
+    kind: stored
+    definition: "Characters of the PDF's own text layer that are not drawn (the hidden OCR layer), white space not counted."
+    tier: 3
+  - name: imageCount
+    type: int32
+    kind: stored
+    definition: "Image objects the page refers to (rows of images for the page)."
+    tier: 3
+  - name: imagePaintCount
+    type: int32
+    kind: stored
+    definition: "Times an image is painted on the page. It can exceed imageCount when one image is painted twice or an image is written inline."
+    tier: 3
+  - name: imagePaintSeq
+    type: int32
+    kind: stored
+    definition: "Position, in the page's paint order (from 0), of the largest image paint. Null when no image is painted."
+    tier: 3
+  - name: imageX0
+    type: int32
+    kind: stored
+    definition: "Left edge of the largest image paint, in hundredths of a PDF point on the page as displayed, measured from the top left corner. Null when no image is painted."
+    tier: 3
+  - name: imageY0
+    type: int32
+    kind: stored
+    definition: "Top edge of the largest image paint, in the same units."
+    tier: 3
+  - name: imageX1
+    type: int32
+    kind: stored
+    definition: "Right edge of the largest image paint, in the same units."
+    tier: 3
+  - name: imageY1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the largest image paint, in the same units."
+    tier: 3
+  - name: drawingCount
+    type: int32
+    kind: stored
+    definition: "Vector drawings on the page (rows of drawings for the page)."
+    tier: 3
+  - name: annotationCount
+    type: int32
+    kind: stored
+    definition: "Annotations and form fields on the page."
+    tier: 3
+  - name: linkCount
+    type: int32
+    kind: stored
+    definition: "Links on the page."
+    tier: 3
+  - name: paintOpCount
+    type: int32
+    kind: stored
+    definition: "Number of paint operations on the page (filled paths, images, text runs, and so on)."
+    tier: 3
+  - name: paintOrder
+    type: string
+    kind: stored
+    definition: "The page's paint operations in the order they are drawn, with repeats collapsed, for example fill-path>fill-image>ignore-text>fill-text (a background fill, the page image, hidden text, visible text). Later operations are drawn over earlier ones. Cut after 24 steps, ending in >more."
+    tier: 3
+  - name: readError
+    type: string
+    kind: stored
+    definition: "Class name of the error when the page could not be read; null for a page that was read. The detail is in layer1ReadErrors."
+    tier: 3

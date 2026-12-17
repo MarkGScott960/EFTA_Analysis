@@ -1,0 +1,143 @@
+table: spans
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource, blockNo, lineNo, spanNo]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per text run (span) per text source: a stretch of text in one font, size, and drawing mode, as the reader reports it. Words point to their run through blockNo, lineNo, and spanNo. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: blockNo
+    type: int32
+    kind: stored
+    definition: "Text block number on the page."
+    tier: 1
+  - name: lineNo
+    type: int32
+    kind: stored
+    definition: "Line number within the block."
+    tier: 1
+  - name: spanNo
+    type: int32
+    kind: stored
+    definition: "Run number within the line, from 0."
+    tier: 1
+  - name: text
+    type: string
+    kind: stored
+    definition: "The run's characters, white space included, unchanged."
+    tier: 1
+  - name: charCount
+    type: int32
+    kind: stored
+    definition: "Number of characters in the run (its rows in chars)."
+    tier: 3
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the run's box, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 1
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the run's box, in the same units."
+    tier: 1
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the run's box, in the same units."
+    tier: 1
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the run's box, in the same units."
+    tier: 1
+  - name: originX
+    type: int32
+    kind: stored
+    definition: "Horizontal position of the run's starting point on its baseline, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 1
+  - name: originY
+    type: int32
+    kind: stored
+    definition: "Vertical position of that starting point, in the same units."
+    tier: 1
+  - name: fontName
+    type: string
+    kind: stored
+    definition: "Font name as the reader reports it."
+    tier: 3
+  - name: fontSize
+    type: int32
+    kind: stored
+    definition: "Font size in hundredths of a point."
+    tier: 3
+  - name: fontFlags
+    type: int32
+    kind: stored
+    definition: "The reader's font flags as a whole number: 1 superscript, 2 italic, 4 serifed, 8 monospaced, 16 bold, added together."
+    tier: 3
+  - name: charFlags
+    type: int32
+    kind: stored
+    definition: "The reader's character flags as a whole number: 16 filled, 32 stroked, 64 clipped, and others, added together."
+    tier: 3
+  - name: color
+    type: int32
+    kind: stored
+    definition: "Text color, packed as red * 65536 + green * 256 + blue."
+    tier: 3
+  - name: alpha
+    type: int32
+    kind: stored
+    definition: "Opacity of the text, 0 (not drawn) to 255 (solid)."
+    tier: 3
+  - name: ascender
+    type: int32
+    kind: stored
+    definition: "Font ascender in thousandths of the font size."
+    tier: 3
+  - name: descender
+    type: int32
+    kind: stored
+    definition: "Font descender in thousandths of the font size (negative below the baseline)."
+    tier: 3
+  - name: dirX
+    type: int32
+    kind: stored
+    definition: "Writing direction of the run's line on the displayed page, horizontal part, in thousandths: 1000, 0 is left to right."
+    tier: 3
+  - name: dirY
+    type: int32
+    kind: stored
+    definition: "Vertical part of the writing direction, in thousandths; positive is downward."
+    tier: 3
+  - name: writingMode
+    type: int32
+    kind: stored
+    definition: "0 for horizontal writing, 1 for vertical."
+    tier: 3
+  - name: isVisible
+    type: bool
+    kind: stored
+    definition: "The run is drawn visibly (filled or stroked, and not fully transparent)."
+    tier: 3

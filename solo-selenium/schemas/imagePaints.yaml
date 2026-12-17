@@ -1,0 +1,57 @@
+table: imagePaints
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, paintNo]
+tableTier: 1
+description: "One row per time an image is painted on a page, in paint order, with the box it fills. Which image object is painted is in the page's drawing instructions (pdfObjects). Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: paintNo
+    type: int32
+    kind: derived
+    definition: "Number of the image paint on the page, from 1, in paint order."
+    tier: 3
+  - name: seqNo
+    type: int32
+    kind: stored
+    definition: "Position in the page's paint order (from 0), on the same scale as drawings.seqNo."
+    tier: 3
+  - name: kind
+    type: string
+    kind: stored
+    definition: "Paint operation as the reader names it: fill-image for a picture, fill-imgmask for a one-bit mask painted in a color."
+    tier: 3
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the painted area, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 3
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the painted area, in the same units."
+    tier: 3
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the painted area, in the same units."
+    tier: 3
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the painted area, in the same units."
+    tier: 3

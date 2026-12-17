@@ -1,0 +1,152 @@
+table: fileMetadata
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId]
+tableTier: 1
+description: "One row per PDF that the layer 1 read stage could open: what the file itself says, and whether the bytes read are the bytes in layer 0. Every readable file outside the test folders is read, included or not; join to files and filter on included. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: sha256Read
+    type: string
+    kind: stored
+    definition: "SHA-256 of the file's bytes as read by this stage, lowercase hex."
+    tier: 3
+  - name: sha256Matches
+    type: bool
+    kind: derived
+    definition: "sha256Read equals sha256 in layer 0. False means the file on disk is not the file the manifest describes."
+    tier: 3
+  - name: sizeBytesRead
+    type: int64
+    kind: stored
+    definition: "File size in bytes as read by this stage."
+    tier: 3
+  - name: sizeMatches
+    type: bool
+    kind: derived
+    definition: "sizeBytesRead equals sizeBytes in layer 0."
+    tier: 3
+  - name: pageCountRead
+    type: int32
+    kind: stored
+    definition: "Number of pages the reader finds. Null when the file opens but its pages cannot be counted (for example it needs a password)."
+    tier: 3
+  - name: pageCountMatchesManifest
+    type: bool
+    kind: derived
+    definition: "pageCountRead equals pageCount in layer 0. Null when pageCountRead is null. The pages actually present are the ones read."
+    tier: 3
+  - name: eofMarkerCount
+    type: int32
+    kind: stored
+    definition: "Number of end-of-file markers (%%EOF) in the file's bytes. More than one usually means the file was saved again after it was first written. A marker that happens to occur inside compressed data is counted too; that is rare."
+    tier: 3
+  - name: eofOffsets
+    type: string
+    kind: stored
+    definition: "Byte position of each end-of-file marker, in order, joined by commas. The gaps between them are the sizes of the file's successive saves. Cut after 50 markers."
+    tier: 3
+  - name: pdfVersion
+    type: string
+    kind: stored
+    definition: "PDF format version as the reader reports it, for example PDF 1.7. Null when absent."
+    tier: 3
+  - name: producer
+    type: string
+    kind: stored
+    definition: "Producer field of the document information, as stored. Null when absent or empty."
+    tier: 3
+  - name: creator
+    type: string
+    kind: stored
+    definition: "Creator field of the document information, as stored. Null when absent or empty."
+    tier: 3
+  - name: title
+    type: string
+    kind: stored
+    definition: "Title field, as stored. Null when absent or empty. Working tier because it can hold names."
+    tier: 1
+  - name: author
+    type: string
+    kind: stored
+    definition: "Author field, as stored. Null when absent or empty. Working tier because it can hold names."
+    tier: 1
+  - name: subject
+    type: string
+    kind: stored
+    definition: "Subject field, as stored. Null when absent or empty. Working tier."
+    tier: 1
+  - name: keywords
+    type: string
+    kind: stored
+    definition: "Keywords field, as stored. Null when absent or empty. Working tier."
+    tier: 1
+  - name: creationDate
+    type: string
+    kind: stored
+    definition: "Creation date field, as stored (a PDF date string, not parsed). Null when absent or empty."
+    tier: 3
+  - name: modDate
+    type: string
+    kind: stored
+    definition: "Modification date field, as stored (not parsed). Null when absent or empty."
+    tier: 3
+  - name: isEncrypted
+    type: bool
+    kind: stored
+    definition: "The file is encrypted."
+    tier: 3
+  - name: wasRepaired
+    type: bool
+    kind: stored
+    definition: "The reader had to repair the file's structure to open it."
+    tier: 3
+  - name: trailerId0
+    type: string
+    kind: stored
+    definition: "First half of the file identifier in the PDF trailer, lowercase hex. It is set when a file is first written. Null when absent or not in hex form."
+    tier: 3
+  - name: trailerId1
+    type: string
+    kind: stored
+    definition: "Second half of the file identifier, lowercase hex. It changes when a file is saved again. Null when absent or not in hex form."
+    tier: 3
+  - name: xmpBytes
+    type: int64
+    kind: stored
+    definition: "Size in bytes of the XMP metadata packet; 0 when the file has none. Null when it could not be read."
+    tier: 3
+  - name: embeddedFileCount
+    type: int32
+    kind: stored
+    definition: "Number of files embedded in the PDF. Null when it could not be read."
+    tier: 3
+  - name: outlineCount
+    type: int32
+    kind: stored
+    definition: "Number of bookmark (outline) entries. Null when it could not be read."
+    tier: 3
+  - name: formFieldCount
+    type: int32
+    kind: stored
+    definition: "Number of form fields; 0 when the file is not a form. Null when it could not be read."
+    tier: 3
+  - name: xrefLength
+    type: int32
+    kind: stored
+    definition: "Number of entries in the file's object table, a rough measure of how many objects it holds. Null when it could not be read."
+    tier: 3
+  - name: isLinearized
+    type: bool
+    kind: stored
+    definition: "The file is laid out for fast web viewing. Null when it could not be read."
+    tier: 3

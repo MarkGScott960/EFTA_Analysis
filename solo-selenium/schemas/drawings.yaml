@@ -1,0 +1,112 @@
+table: drawings
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, drawingNo]
+tableTier: 1
+description: "One row per vector drawing (path) on a page, as read. Whether a page's drawings are the standard background fill is judged in pageObjectMeasures. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: drawingNo
+    type: int32
+    kind: derived
+    definition: "Number of the drawing on the page, from 1, in the order the reader lists them."
+    tier: 3
+  - name: seqNo
+    type: int32
+    kind: stored
+    definition: "Position of the drawing in the page's paint order (from 0); compare with pages.imagePaintSeq to see which is drawn first. Null when the reader gives none."
+    tier: 3
+  - name: pathType
+    type: string
+    kind: stored
+    definition: "f for a filled path, s for a stroked path, fs for both. Null when the reader gives none."
+    tier: 3
+  - name: itemCount
+    type: int32
+    kind: stored
+    definition: "Number of segments in the path."
+    tier: 3
+  - name: itemKinds
+    type: string
+    kind: stored
+    definition: "Kinds of the first 8 segments, joined by +: re is a rectangle, l a line, c a curve, qu a four-sided shape. Ends in +more when the path is longer."
+    tier: 3
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the drawing's box, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 3
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the drawing's box, in the same units."
+    tier: 3
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the drawing's box, in the same units."
+    tier: 3
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the drawing's box, in the same units."
+    tier: 3
+  - name: fillLuminance
+    type: int32
+    kind: stored
+    definition: "Brightness of the fill color in thousandths: 0 is black, 1000 is white. Null when the path is not filled."
+    tier: 3
+  - name: fillOpacity
+    type: int32
+    kind: stored
+    definition: "Opacity of the fill in thousandths: 1000 is solid. Null when the path is not filled or the reader gives none."
+    tier: 3
+  - name: strokeLuminance
+    type: int32
+    kind: stored
+    definition: "Brightness of the stroke color in thousandths. Null when the path is not stroked."
+    tier: 3
+  - name: fillRgb
+    type: int32
+    kind: stored
+    definition: "Fill color as red, green, blue, each 0 to 255, packed as red * 65536 + green * 256 + blue. Null when the path is not filled."
+    tier: 3
+  - name: strokeRgb
+    type: int32
+    kind: stored
+    definition: "Stroke color, packed the same way. Null when the path is not stroked."
+    tier: 3
+  - name: strokeOpacity
+    type: int32
+    kind: stored
+    definition: "Opacity of the stroke in thousandths. Null when the reader gives none."
+    tier: 3
+  - name: lineWidth
+    type: int32
+    kind: stored
+    definition: "Stroke width in hundredths of a point. Null when the reader gives none."
+    tier: 3
+  - name: evenOdd
+    type: bool
+    kind: stored
+    definition: "The fill uses the even-odd rule: where two shapes of the path overlap, the overlap is left unfilled. With a page-size rectangle and a smaller one inside it, that fills only the frame between them. Null when the reader gives none."
+    tier: 3
+  - name: closePath
+    type: bool
+    kind: stored
+    definition: "The path is closed back to its start. Null when the reader gives none."
+    tier: 3

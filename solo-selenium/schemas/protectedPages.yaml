@@ -1,0 +1,33 @@
+table: protectedPages
+layer: 1
+schemaVersion: 0
+primaryKey: [dataSet, fileId, pageNo]
+tableTier: 1
+status: provisional. The definition is made final after OCR has run.
+description: "The protected-page list (phase-1-spec.md section 6): pages no person and no agentic LLM may open, render, or be shown. Version 0 is provisional. Never leaves the working tier, and reports hold counts only."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 1
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 1
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 1
+  - name: reason
+    type: string
+    kind: derived
+    definition: "Why the page is listed, joined by +: noText (an image and no usable text), lowText (an image, and text below both thresholds in config.yaml protectedPages), readError (the page could not be read, so its content is unknown)."
+    tier: 1
+  - name: definitionVersion
+    type: int32
+    kind: derived
+    definition: "Version of the definition that listed the page (config.yaml protectedPages.definitionVersion)."
+    tier: 1

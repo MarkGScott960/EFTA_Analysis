@@ -1,0 +1,6 @@
+# Copy this file to config.local.yaml and edit it. config.local.yaml is git-ignored.
+# dataRoot and workers are required. The other two are only for the withdrawn-file check.
+dataRoot: C:\Users\markg\DOJ_Emails\Downloads
+workers: 15
+# userAgent: "YourName-Student (you@example.edu)"   # identifies you to the DOJ site; required by that stage
+# cookieFile: C:\path\to\cookies.txt                # only if you decide to use one; never copied or committed

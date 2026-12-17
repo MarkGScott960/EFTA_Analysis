@@ -1,0 +1,82 @@
+table: drawingItems
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, drawingNo, itemNo]
+tableTier: 1
+description: "One row per segment of a vector drawing, with its points, so any path can be redrawn exactly. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: drawingNo
+    type: int32
+    kind: derived
+    definition: "Number of the drawing on the page, as in drawings."
+    tier: 3
+  - name: itemNo
+    type: int32
+    kind: derived
+    definition: "Number of the segment within the drawing, from 1, in drawing order."
+    tier: 3
+  - name: kind
+    type: string
+    kind: stored
+    definition: "re: a rectangle, given by two opposite corners (points 0 and 1). l: a line from point 0 to point 1. c: a curve from point 0 to point 3 with control points 1 and 2. qu: a four-sided shape with corners 0 to 3."
+    tier: 3
+  - name: orientation
+    type: int32
+    kind: stored
+    definition: "For a rectangle, the direction it was drawn in, as the reader reports it (1 or -1). Null for other kinds."
+    tier: 3
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Horizontal position of point 0, in hundredths of a PDF point on the page as displayed, measured from the top left corner. Null when the segment has no point 0."
+    tier: 3
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Vertical position of point 0, in the same units. Null when the segment has no point 0."
+    tier: 3
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Horizontal position of point 1, in the same units. Null when the segment has no point 1."
+    tier: 3
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Vertical position of point 1, in the same units. Null when the segment has no point 1."
+    tier: 3
+  - name: x2
+    type: int32
+    kind: stored
+    definition: "Horizontal position of point 2, in the same units. Null when the segment has no point 2."
+    tier: 3
+  - name: y2
+    type: int32
+    kind: stored
+    definition: "Vertical position of point 2, in the same units. Null when the segment has no point 2."
+    tier: 3
+  - name: x3
+    type: int32
+    kind: stored
+    definition: "Horizontal position of point 3, in the same units. Null when the segment has no point 3."
+    tier: 3
+  - name: y3
+    type: int32
+    kind: stored
+    definition: "Vertical position of point 3, in the same units. Null when the segment has no point 3."
+    tier: 3

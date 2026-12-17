@@ -1,0 +1,41 @@
+table: gaps
+layer: 0
+schemaVersion: 1
+primaryKey: [dataSet, afterFileId, kind]
+description: One row per break in page numbering. Continuity is checked over every file of a folder except excluded test folders, in EFTA order.
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: Data set of the file named by afterFileId.
+    tier: 3
+  - name: afterFileId
+    type: int64
+    kind: derived
+    definition: fileId of the file after which the break occurs. For betweenSets rows, the included file holding the set's last included page.
+    tier: 3
+  - name: eftaFrom
+    type: int64
+    kind: derived
+    definition: First EFTA number of the break. For gap, numberingArtifact, and betweenSets rows, the first number with no page; for the two overlap kinds, the first number claimed by two files.
+    tier: 3
+  - name: eftaTo
+    type: int64
+    kind: derived
+    definition: Last EFTA number of the break, inclusive.
+    tier: 3
+  - name: pagesMissing
+    type: int64
+    kind: derived
+    definition: Count of numbers from eftaFrom to eftaTo for gap, numberingArtifact, and betweenSets rows; 0 for the two overlap kinds.
+    tier: 3
+  - name: kind
+    type: string
+    kind: derived
+    definition: "gap: numbers missing inside a set. numberingArtifact: a jump that is not missing pages, either because one side is a file excluded as crossSetDuplicate or misfiledConflict or because config.yaml lists it. overlap: a file has more pages than the distance to the next file number. consecutiveNumberOverlap: an overlap where the next file number is exactly one higher although the file has more than one page. betweenSets: numbers between the last included page of one set and the first included page of the next set. A gap means pages are absent from this copy; it does not say whether DOJ withheld them or the download missed them."
+    tier: 3
+  - name: kindReason
+    type: string
+    kind: derived
+    definition: Short reason for a numberingArtifact row. Null for other kinds.
+    tier: 3

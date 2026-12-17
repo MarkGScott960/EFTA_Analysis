@@ -1,0 +1,88 @@
+table: chars
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource, blockNo, lineNo, spanNo, charNo]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per character per text source, with its box and starting point: the finest level the text layer offers. Empty when config layer1.storeChars is false. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: blockNo
+    type: int32
+    kind: stored
+    definition: "Text block number on the page."
+    tier: 1
+  - name: lineNo
+    type: int32
+    kind: stored
+    definition: "Line number within the block."
+    tier: 1
+  - name: spanNo
+    type: int32
+    kind: stored
+    definition: "Run number within the line."
+    tier: 1
+  - name: charNo
+    type: int32
+    kind: stored
+    definition: "Character number within the run, from 0."
+    tier: 1
+  - name: c
+    type: string
+    kind: stored
+    definition: "The character, unchanged. White space is kept."
+    tier: 1
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the character's box, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 1
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the character's box, in the same units."
+    tier: 1
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the character's box, in the same units."
+    tier: 1
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the character's box, in the same units."
+    tier: 1
+  - name: originX
+    type: int32
+    kind: stored
+    definition: "Horizontal position of the character's starting point on the baseline, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 1
+  - name: originY
+    type: int32
+    kind: stored
+    definition: "Vertical position of that starting point, in the same units."
+    tier: 1
+  - name: isSynthetic
+    type: bool
+    kind: stored
+    definition: "The reader added the character itself (usually a space between words that the PDF does not store). Null when the reader gives no such flag."
+    tier: 1

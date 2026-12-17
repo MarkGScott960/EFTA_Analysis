@@ -1,0 +1,31 @@
+table: errors
+layer: all
+schemaVersion: 1
+primaryKey: [dataSet, fileName, errorType]
+description: One row per file a stage could not process. Each stage writes its own copy, named after the stage (for example wordPilotErrors); the run continues past a failed file.
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: Data set of the file that failed.
+    tier: 3
+  - name: fileName
+    type: string
+    kind: stored
+    definition: Name of the file that failed.
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: First EFTA page number of the file, from the file name. Null when the name does not follow the EFTA pattern.
+    tier: 3
+  - name: errorType
+    type: string
+    kind: stored
+    definition: Class name of the exception raised, for example FileDataError.
+    tier: 3
+  - name: errorText
+    type: string
+    kind: stored
+    definition: Exception text, cut to 500 characters. Kept in the working tier because library messages can quote file content.
+    tier: 1

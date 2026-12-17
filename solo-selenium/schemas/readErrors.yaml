@@ -1,0 +1,37 @@
+table: readErrors
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, errorType]
+tableTier: 1
+description: "One row per file or page the layer 1 read stage could not read; the run continues past it. Written as layer1ReadErrors. A file that cannot be opened has a row with pageNo 0 and no row in fileMetadata. A page that cannot be read has a row here and keeps its row in pages, with readError set."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page that failed, starting at 1; 0 when the whole file could not be opened. For a file read in several parts, a later part that cannot open the file reports its first page."
+    tier: 3
+  - name: errorType
+    type: string
+    kind: stored
+    definition: "Class name of the error raised, for example FileDataError, or Sha256Mismatch when a later part of a long file finds other bytes than layer 0 lists."
+    tier: 3
+  - name: fileName
+    type: string
+    kind: stored
+    definition: "Name of the file."
+    tier: 3
+  - name: errorText
+    type: string
+    kind: stored
+    definition: "Error text, cut to 500 characters. Working tier because library messages can quote file content."
+    tier: 1

@@ -1,0 +1,83 @@
+table: pageTextMeasures
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, textSource]
+partitionBy: [textSource, dataSet]
+tableTier: 1
+description: "One row per page per text source: counts and the stamp, computed from words by the derive stage with the thresholds in config.yaml (layer1Derive). A page the reader failed on has nulls. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: textSource
+    type: string
+    kind: stored
+    definition: "Where the text came from, as registered in reference/text-sources.csv. dojLayer is the text layer in the PDF as DOJ released it; other values name an OCR engine. Stored in the folder name."
+    tier: 3
+  - name: wordCount
+    type: int32
+    kind: derived
+    definition: "Words on the page, stamp words excluded."
+    tier: 3
+  - name: charCount
+    type: int32
+    kind: derived
+    definition: "Characters in those words (white space is never part of a word)."
+    tier: 3
+  - name: hasText
+    type: bool
+    kind: derived
+    definition: "charCount is above the threshold layer1Derive.hasTextMinChars (20)."
+    tier: 3
+  - name: alphaWordShare
+    type: float32
+    kind: derived
+    definition: "Share of the non-stamp words that are 2 to 15 letters and nothing else; a rough measure of text quality. Null when wordCount is 0."
+    tier: 3
+  - name: wordBoxCoverage
+    type: float32
+    kind: derived
+    definition: "Summed area of the non-stamp word boxes over the page area, capped at 1; 0 when there are no words. Low values on a page with an image mean most of the picture has no text over it."
+    tier: 3
+  - name: stampNumber
+    type: int64
+    kind: derived
+    definition: "EFTA number read from the page's stamp; null when no stamp is found."
+    tier: 3
+  - name: stampMatches
+    type: bool
+    kind: derived
+    definition: "stampNumber equals pages.eftaExpected; null when no stamp is found. A mismatch is a finding, not an error."
+    tier: 3
+  - name: stampCandidates
+    type: int32
+    kind: derived
+    definition: "Stamp-shaped words on the page, visible or not."
+    tier: 3
+  - name: stampFoundBy
+    type: string
+    kind: derived
+    definition: "visible when the stamp is a visibly drawn candidate, invisibleOnly when the page has only hidden candidates; null when no stamp is found."
+    tier: 3
+  - name: visibleStampChars
+    type: int32
+    kind: derived
+    definition: "Characters of visibly drawn stamp words."
+    tier: 3
+  - name: visibleOtherChars
+    type: int32
+    kind: derived
+    definition: "Characters of visibly drawn words that are not stamp words. 0 on a page whose only visible text is the stamp."
+    tier: 3

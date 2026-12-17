@@ -1,0 +1,67 @@
+table: publicStatus
+layer: 0
+schemaVersion: 0
+primaryKey: [dataSet, fileId, checkedOn]
+status: draft. Version 0 is the schema of the 100-file withdrawn-file pilot (P0-11); the full check fixes version 1.
+description: One row per file per check of the live DOJ site. A status request only; no file is downloaded.
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: Data set whose address on the DOJ site was asked for.
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: First EFTA page number of the file asked for. Control rows ask for a number this copy does not hold.
+    tier: 3
+  - name: checkedOn
+    type: date32
+    kind: stored
+    definition: Date of the request, UTC.
+    tier: 3
+  - name: sampleRole
+    type: string
+    kind: derived
+    definition: "Why the file is in the pilot: probe (asked first), control (a number known to be missing here), special (excluded in layer 0, or one number in two sets), random."
+    tier: 3
+  - name: requestMethod
+    type: string
+    kind: stored
+    definition: HEAD, or GET with a one-byte range when the site refuses HEAD.
+    tier: 3
+  - name: httpStatus
+    type: int32
+    kind: stored
+    definition: HTTP status code of the first response, before any redirect. Null when no response arrived.
+    tier: 3
+  - name: redirectKind
+    type: string
+    kind: derived
+    definition: "none, ageVerify (redirect to the site's age-verification page), or other."
+    tier: 3
+  - name: contentType
+    type: string
+    kind: stored
+    definition: Content type the site reported, without parameters. Null when absent.
+    tier: 3
+  - name: reportedBytes
+    type: int64
+    kind: stored
+    definition: File size the site reported. Null when absent.
+    tier: 3
+  - name: manifestBytes
+    type: int64
+    kind: stored
+    definition: sizeBytes of this copy in layer 0. Null for control rows.
+    tier: 3
+  - name: publicStatus
+    type: string
+    kind: derived
+    definition: "public (found as a PDF with the same size as this copy), changed (found as a PDF with a different size), absent (404 or 410), gated (redirected to age verification, so nothing is learned), unknown (anything else)."
+    tier: 3
+  - name: responseSeconds
+    type: float32
+    kind: stored
+    definition: Seconds from sending the request to receiving the response headers.
+    tier: 3

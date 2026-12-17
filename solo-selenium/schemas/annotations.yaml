@@ -1,0 +1,52 @@
+table: annotations
+layer: 1
+schemaVersion: 1
+primaryKey: [dataSet, fileId, pageNo, annotationNo]
+tableTier: 1
+description: "One row per annotation, form field, or link on a page. Expected to be empty for this release. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
+columns:
+  - name: dataSet
+    type: string
+    kind: stored
+    definition: "Data set of the file."
+    tier: 3
+  - name: fileId
+    type: int64
+    kind: derived
+    definition: "First EFTA page number of the file, from the file name."
+    tier: 3
+  - name: pageNo
+    type: int32
+    kind: derived
+    definition: "Page number within the file, starting at 1."
+    tier: 3
+  - name: annotationNo
+    type: int32
+    kind: derived
+    definition: "Number on the page, from 1: annotations first, then form fields, then links."
+    tier: 3
+  - name: kind
+    type: string
+    kind: stored
+    definition: "Annotation type as the PDF names it (for example Highlight or Square), widget for a form field, or link."
+    tier: 3
+  - name: x0
+    type: int32
+    kind: stored
+    definition: "Left edge of the annotation's box, in hundredths of a PDF point on the page as displayed, measured from the top left corner."
+    tier: 3
+  - name: y0
+    type: int32
+    kind: stored
+    definition: "Top edge of the annotation's box, in the same units."
+    tier: 3
+  - name: x1
+    type: int32
+    kind: stored
+    definition: "Right edge of the annotation's box, in the same units."
+    tier: 3
+  - name: y1
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the annotation's box, in the same units."
+    tier: 3
