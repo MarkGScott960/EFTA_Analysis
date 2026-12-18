@@ -91,9 +91,23 @@ Rulings on the design, 2026-12-17 (second session; options and reasons are in th
 | R7 | Label storage | | An append-only log under `data/labels`, one line per decision: item key, verdict, reasons, wrong-word keys, note, time, tool version, sample ID, and the layer 1 run the item was drawn from. A relabel is a new line. About 5% of items are shown a second time, unannounced, to measure the reviewer's consistency |
 | R8 | Wide use | Wait for definition version 1; build now and use narrowly | Build now; use only on the R6 samples with the R3 guards; wide use waits for version 1 |
 
-Not yet ruled on: whether a reviewer's "should be protected" reports also feed the gate itself (a second source for
-the list), or only the design of version 1; and the threshold that makes a word box "mostly dark" (R2), which is
-to be set on synthetic pages first and stated in `config.yaml`.
+Rulings after the first trial of the tool on real tables, 2026-12-17 (Mark found that handwriting is not in DOJ's
+text layer and that checkboxes and form lines are read as stray characters):
+
+| Item | Question | Options | Ruling |
+|---|---|---|---|
+| R9 | Handwriting | Judge the whole page (unread handwriting makes it bad); judge printed text only and record handwriting as a feature of the page | Printed text only. `handwriting` is a page feature, recorded whatever the verdict |
+| R10 | Checkboxes, form lines, table rules | A page feature only; the feature plus each stray word marked as extra text | Both: the feature `formMarks`, and each stray word marked as extra text when there are few |
+| R11 | Pages with too many errors to click | Click them all; a flag | A flag, `notAllMarked`, set past about 10 wrong words; counts from such a page are a lower bound |
+| R12 | Wrong text | | Any difference in letters, digits, or punctuation a reader would notice; case counts; spacing and line breaks do not |
+| R13 | Wrong position | | The box covers less than half of its word, or sits on another word |
+| R14 | Reviewer reports ("should be protected") | Feed the gate as a second source; inform definition version 1 only | Inform version 1 only. The tool itself still never shows a reported page again (R3) |
+| R15 | Dark-box threshold | | 0.5 stays: no ordinary word was withheld and no dark box showed text on the pages tried |
+
+The rules are written out for the reviewer in `docs/review-guide.md`. The tool is version 2 from these rulings on;
+labels made with version 1 (one line, on sample `wb-001`) are trial labels and are not used.
+
+Not yet ruled on: where `data/labels` is backed up.
 
 ## 4. Pilot findings recorded
 
@@ -114,8 +128,7 @@ to be set on synthetic pages first and stated in `config.yaml`.
 
 1. The protected-page thresholds (a table of candidate rules is now in the pilot report), and a pixel-based
    measure for definition version 1.
-2. The review tool: designed (rulings R1 to R8 in section 3c), not yet built. Open: whether reviewer reports feed
-   the gate, and the dark-box threshold.
+2. The review tool: built (rulings R1 to R15 in section 3c). Open: a backup for `data/labels`.
 3. What each later save of a file changed (two or three end-of-file markers per file). `fileMetadata.eofOffsets`
    gives the size of each save.
 4. Whether a GPU engine is ever allowed for OCR, and which phase compares DOJ's layer with OCR by position
@@ -127,8 +140,8 @@ to be set on synthetic pages first and stated in `config.yaml`.
    ran, and the memory and `cropDiffers` readings are in section 7; the R scripts are still unrun): the final 88 tests on Windows (the cross-system check of the
    regenerated golden hashes); the R scripts and the `.bat` launchers, which were written but never run by the
    assistant; the memory reading on Windows; and the corrected `cropDiffers` flag on real data.
-8. Raised by the full run (section 7): what to do about `pages.cropDiffers` (F2), and whether to join the stamp table
-   to the overlap files to settle F3 page by page.
+8. Raised by the full run (section 7): whether to join the stamp table to the overlap files to settle F3 page by
+   page. The second read (section 8) is still to run, and `check-layer1.bat` after it.
 
 ## 6. Where the rulings were applied
 
@@ -145,11 +158,26 @@ Runs: read `20261217T182734Z-layer1Read-807323`, derive `20261217T200834Z-layer1
 | # | Finding | Status |
 |---|---|---|
 | F1 | Every acceptance check with a pass rule passed: 1,380,873 files opened, none failed, every hash as read equals layer 0; 2,733,143 pages, none unreadable; no error rows in any stage. Characters counted from text runs and from words differ on 3,561 pages, which the report notes and does not count as a failure | Accepted as the result. `check-layer1.bat` (acceptance 6) is still to run |
-| F2 | `pages.cropDiffers` is true on 103,814 pages (3.8%; 54% of set 01, 6.3% of set 09, 8,054 of the 8,067 pages rotated 270 degrees). On all of them the page and the media box have the same size. On a synthetic PDF the flag turns true when the media box starts at an x other than 0 with no crop box present, and stays false for an offset in y only. The flag is therefore still wrong: it reports a horizontal offset of the box as the reader gives it, not a crop. Word and drawing positions are measured from the top left of the displayed page and are not affected | Open: leave the column and document it, with a correct measure derived later from the boxes in `pdfObjects` (no PDF is read again); or fix the reader, which means a new logic version and a full re-read |
+| F2 | `pages.cropDiffers` is true on 103,814 pages (3.8%; 54% of set 01, 6.3% of set 09, 8,054 of the 8,067 pages rotated 270 degrees). On all of them the page and the media box have the same size. On a synthetic PDF the flag turns true when the media box starts at an x other than 0 with no crop box present, and stays false for an offset in y only. The flag is therefore still wrong: it reports a horizontal offset of the box as the reader gives it, not a crop. Word and drawing positions are measured from the top left of the displayed page and are not affected | Options: leave the column and document it, with a correct measure derived later from the boxes in `pdfObjects` (no PDF is read again); or fix the reader, which means a new logic version and a full re-read. Ruled 2026-12-17: fix the reader and read again (section 8) |
 | F3 | The spec predicted stamp mismatches from the six overlap files. There are none. 38 pages have no stamp: 37 in set 09 and 1 in set 08. The five set 09 files whose page count runs past the next file number have exactly 37 pages; all five are laid out for fast web viewing and carry XMP metadata and a trailer ID, four needed repair to open, and 32 of their pages have no visible character and draw either nothing or only an image. In set 08 one page of one repaired file has no visible character. The stamp table itself was not joined to these files | `phase-1-spec.md` 0.5 corrected. These files were produced differently from the rest of the release and were given one number each |
 | F4 | 3,842 pages have no image and visible text besides the stamp (1 in set 02, 438 in set 08, 2,523 in set 09, 876 in set 10, 4 in set 11), on average 16 to 25 visible characters. Having no image they cannot be listed by definition version 0, so they can appear in review samples | Noted. What they are is not known; nothing has been looked at |
 | F5 | Peak memory of one worker: 1,321 MB (pilot: 728). The same figure in sets 09 to 11 is one process's lifetime peak carried forward, so it was reached once. 15 workers at that peak is 20 GB of 34.3 | Noted for later stages; no change |
 | F6 | Size and time: 39.0 GB (projected 46.3), 17.05 worker-hours of reading. `words` 472.7 million rows (projected 431 million), `chars` 3.07 billion | Recorded in `phase-1-spec.md` section 9 |
 | F7 | Protected pages, version 0: 216,053 pages (7.9%) in 127,611 files (9.2%); `noText` 170,885 and `lowText` 45,168. In sets 01, 02, and 03 over 92% of files hold a listed page | Led to the amendment of R6 |
 | F8 | Smaller: one page in set 08 paints its image a different number of times than it refers to it (the one-row difference between `images` and `imagePaints`); 17 images in set 09 are JPEG in color, at up to 300 dpi; one box-shaped, mid-gray vector drawing exists in set 09, the only one in the release; no annotation, form field, or link anywhere | Noted |
+
+## 8. The second read: rulings of 2026-12-17
+
+| Question | Options | Ruling |
+|---|---|---|
+| `pages.cropDiffers` (F2) | Leave the column, document it, and derive a correct measure later from `pdfObjects`; fix the reader and read again | Fix the reader and read again |
+| What the corrected `pages` records | The flag only; the flag and the boxes it is computed from | The flag and the boxes: `mediaX0`, `mediaY0`, `cropOffsetX`, `cropOffsetY`, `cropWidth`, `cropHeight`. The first flag was wrong twice because nothing in the table let anyone check it |
+| The tables of the first run | Move `data/layer1` aside, read again, compare, then delete; raise the version of all 12 read tables and keep both (about 78 GB) | Delete `data/layer1`, then read again. The run records of the first run are kept (`data/runs`, `provenance/runs`), and the content hashes in them are compared with the second run's |
+| Other additions to the as-read tables in the same read | None; text drawn outside the page; layers | Both added. `pages.textPaintsPartlyOutside` and `textPaintsOutside`: the reader cuts text at the page's edge and leaves out text off the page, and nothing recorded it. `fileMetadata.layerCount` and `layersOffCount`: text on a layer that is switched off is in no text table and in no rendering. Both were shown on synthetic PDFs before the ruling |
+| Considered and left out | Pixel measures for protected-page definition version 1; the content of earlier saves of a file | Not added. Pixel measures get their own stage and table (the read stage decodes no image, and a decode pass is cheap). Earlier saves could hold replaced content, which touches the rule against recovering what was redacted and needs its own ruling |
+
+Applied as: read stage logic version 2; `pages` and `fileMetadata` schema version 2; the other ten read tables, the derive
+tables, and `protectedPages` unchanged, so their content hashes in the second run should equal the first run's (on
+the golden set, only `pages` and `fileMetadata` changed). `phase-1-spec.md` is version 0.6. Sample `wb-001` was drawn
+from the first run and is retired; the first real sample of the second run is `wb-002`.
 

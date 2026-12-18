@@ -15,12 +15,15 @@ module here and reuse sample.py, labels.py, and the server.
 """
 from ..runner import StageStop
 
-TOOL_VERSION = 1
+TOOL_VERSION = 2            # 2: page features, the notAllMarked flag, and the written rules (docs/review-guide.md)
 REVIEW_KEYS = ("perSet", "repeatShare", "darkPixelLevel", "darkBoxMinShare", "thumbnailDivisor")
 VERDICTS = ("good", "bad", "skip")
 # Reasons a reviewer may give for a bad page. The first three can also be put on single words.
 WORD_REASONS = ("wrongText", "wrongPosition", "extraText")
 PAGE_REASONS = WORD_REASONS + ("missingText", "textInDarkRegion", "notADocument", "other")
+# What a page holds, recorded whatever the verdict (ruled 2026-12-17). The verdict judges printed text only:
+# handwriting the text layer did not read is a feature of the page, not an error of the layer.
+PAGE_FEATURES = ("handwriting", "formMarks")
 
 
 def review_settings(config):

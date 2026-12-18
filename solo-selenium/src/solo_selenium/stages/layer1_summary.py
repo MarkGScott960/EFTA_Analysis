@@ -197,6 +197,20 @@ def render_summary(config, familyName="layer1"):
     rows.append(["Total"] + [_n(c) for c in totals] + [_pct(totals[6], totals[0])])
     _table(lines, ["Set", "Pages", "in included files", "Could not be read", "Rotated", "Crop box differs",
                    "No words besides the stamp", "hasText false", "Rows in words", "Share of pages without text"], rows)
+    boxes = bySet("select dataSet, count(*) filter (where mediaX0 <> 0 or mediaY0 <> 0), count(*) filter (where cropDiffers), "
+                  "count(*) filter (where textPaintsPartlyOutside > 0), coalesce(sum(textPaintsPartlyOutside), 0), "
+                  "count(*) filter (where textPaintsOutside > 0), coalesce(sum(textPaintsOutside), 0) from pages group by 1")
+    layers = bySet("select dataSet, count(*) filter (where layerCount > 0), count(*) filter (where layersOffCount > 0) "
+                   "from fileMetadata group by 1")
+    lines += ["### What the page box leaves out", "",
+              "The reader gives words only for text on the page: text that crosses an edge is cut there, and text "
+              "wholly outside the page, or on a layer that is switched off, is in no text table. These counts say "
+              "how often that can have happened. A media box that does not start at the origin is not a crop.", ""]
+    _table(lines, ["Set", "Pages whose media box is not at the origin", "Crop box differs",
+                   "Pages with text crossing an edge", "such text operations", "Pages with text wholly outside",
+                   "such text operations", "Files with layers", "Files with a layer switched off"],
+           [[dataSet] + [_n(c) for c in boxes.get(dataSet, (0,) * 6)] + [_n(c) for c in layers.get(dataSet, (0, 0))]
+            for dataSet in sets])
 
     lines += ["### Visible text (phase-1-spec.md section 5: is the visible text the stamp?)", ""]
     rows = []

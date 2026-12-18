@@ -1,6 +1,6 @@
 table: fileMetadata
 layer: 1
-schemaVersion: 1
+schemaVersion: 2
 primaryKey: [dataSet, fileId]
 tableTier: 1
 description: "One row per PDF that the layer 1 read stage could open: what the file itself says, and whether the bytes read are the bytes in layer 0. Every readable file outside the test folders is read, included or not; join to files and filter on included. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
@@ -149,4 +149,14 @@ columns:
     type: bool
     kind: stored
     definition: "The file is laid out for fast web viewing. Null when it could not be read."
+    tier: 3
+  - name: layerCount
+    type: int32
+    kind: stored
+    definition: "Number of layers (optional content groups) the file defines. Content on a layer can be shown or hidden. Null when it could not be read."
+    tier: 3
+  - name: layersOffCount
+    type: int32
+    kind: stored
+    definition: "Number of layers that are switched off when the file is opened. What is drawn on such a layer is not displayed, and is in no row of words, spans, chars, pageText, drawings, or imagePaints; it is still in pdfObjects. Null when it could not be read."
     tier: 3

@@ -348,14 +348,59 @@ def test_crop_box_is_compared_by_size_and_offset(tmp_path):
     shifted = pdf_bytes([(612, 792, 0, content, False)]).replace(b"/MediaBox [0 0 612 792]", b"/MediaBox [0 -18 612 774]")
     cropped = pdf_bytes([(612, 792, 0, content, False)]).replace(
         b"/MediaBox [0 0 612 792]", b"/MediaBox [0 0 612 792] /CropBox [50 50 500 700]")
+    moved = pdf_bytes([(612, 792, 270, content, False)]).replace(b"/MediaBox [0 0 612 792]", b"/MediaBox [10 -18 622 774]")
     (rawDir / file_name(800)).write_bytes(shifted)
     (rawDir / file_name(801)).write_bytes(cropped)
+    (rawDir / file_name(802)).write_bytes(moved)
     build_manifest(tmp_path / "raw", tmp_path / "manifest.csv")
     config = project_for(tmp_path / "p", tmp_path / "raw", tmp_path / "manifest.csv")
     run_all(config, LAYER1[:2])
     pages = {p["fileId"]: p for p in rows(config, Layer1Read, "pages")}
     assert (pages[800]["cropDiffers"], pages[800]["pageWidth"], pages[800]["pageHeight"]) == (False, PAGE_W, PAGE_H)
     assert (pages[801]["cropDiffers"], pages[801]["pageWidth"], pages[801]["pageHeight"]) == (True, 45000, 65000)
+    # A media box moved sideways as well, on a turned page: still not a crop (the first full run flagged these).
+    assert (pages[802]["cropDiffers"], pages[802]["pageWidth"], pages[802]["pageHeight"]) == (False, PAGE_H, PAGE_W)
+    boxes = lambda p: tuple(p[name] for name in ("mediaX0", "mediaY0", "cropOffsetX", "cropOffsetY", "cropWidth", "cropHeight"))
+    assert boxes(pages[800]) == (0, -1800, 0, 0, PAGE_W, PAGE_H)
+    assert boxes(pages[802]) == (1000, -1800, 0, 0, PAGE_W, PAGE_H)
+    assert boxes(pages[801]) == (0, 0, 5000, 9200, 45000, 65000)        # 92 points down from the top: 792 - 700
+
+
+def test_text_outside_the_page_and_layers_are_counted(tmp_path):
+    """The reader leaves out text off the page and text on a layer that is off; the tables must say so."""
+    from make_golden import pdf_bytes
+    from make_fixtures import build_manifest
+    rawDir = tmp_path / "raw" / "Data_Set_09"
+    rawDir.mkdir(parents=True)
+    content = (b"BT /F1 11 Tf 72 500 Td (Inside) Tj ET\nBT /F1 11 Tf 700 500 Td (Right) Tj ET\n"
+               b"BT /F1 11 Tf 595 300 Td (Straddle) Tj ET\nBT /F1 11 Tf 72 -40 Td (Below) Tj ET\n")
+    (rawDir / file_name(810)).write_bytes(pdf_bytes([(612, 792, 0, content, False)]))
+    (rawDir / file_name(811)).write_bytes(pdf_bytes([(612, 792, 90, content, False)]))        # the same, turned
+    (rawDir / file_name(812)).write_bytes(pdf_bytes([(612, 792, 0, content, False)]).replace(
+        b"/MediaBox [0 0 612 792]", b"/MediaBox [0 0 612 792] /CropBox [50 50 500 700]"))     # the crop cuts more off
+    layered = pymupdf.open()
+    page = layered.new_page(width=612, height=792)
+    page.insert_text((72, 100), "Shown words", fontsize=11)
+    page.insert_text((72, 200), "Concealed words", fontsize=11, oc=layered.add_ocg("off", on=False))
+    layered.add_ocg("on", on=True)
+    (rawDir / file_name(820)).write_bytes(layered.tobytes(garbage=3, deflate=True, no_new_id=True))
+    layered.close()
+    build_manifest(tmp_path / "raw", tmp_path / "manifest.csv")
+    config = project_for(tmp_path / "p", tmp_path / "raw", tmp_path / "manifest.csv")
+    run_all(config, LAYER1[:2])
+    pages = {p["fileId"]: p for p in rows(config, Layer1Read, "pages")}
+    words = lambda fileId: [w["text"] for w in rows(config, Layer1Read, "words", fileId=fileId)]
+    for fileId in (810, 811):
+        assert (pages[fileId]["textPaintsPartlyOutside"], pages[fileId]["textPaintsOutside"]) == (1, 2)
+        assert words(fileId)[0] == "Inside" and "Right" not in words(fileId) and "Below" not in words(fileId)
+        assert "Straddle" not in words(fileId) and len(words(fileId)) == 2                    # the word at the edge is cut
+    assert (pages[812]["textPaintsPartlyOutside"], pages[812]["textPaintsOutside"]) == (0, 3)
+    assert words(812) == ["Inside"]
+    assert (pages[820]["textPaintsPartlyOutside"], pages[820]["textPaintsOutside"]) == (0, 0)
+    meta = {m["fileId"]: m for m in rows(config, Layer1Read, "fileMetadata")}
+    assert (meta[810]["layerCount"], meta[810]["layersOffCount"]) == (0, 0)
+    assert (meta[820]["layerCount"], meta[820]["layersOffCount"]) == (2, 1)
+    assert words(820) == ["Shown", "words"]                                                   # the layer that is off is not read
 
 
 def test_a_threshold_change_never_rereads_the_pdfs(tmp_path, release1):

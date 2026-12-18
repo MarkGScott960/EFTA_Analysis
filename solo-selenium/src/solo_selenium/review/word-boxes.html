@@ -54,6 +54,7 @@
     <fieldset>
       <legend>Mark words (click a box or a word)</legend>
       <div id="modes"></div>
+      <div><button id="partial"><kbd>M</kbd> not all marked (past about 10 wrong words, stop clicking)</button></div>
       <div class="dim">Marked: <span id="markCount">0</span> words, <span id="missingCount">0</span> missing-text points. Words withheld (dark region): <span id="withheldCount">0</span> of <span id="wordCount">0</span>.</div>
     </fieldset>
     <fieldset>
@@ -62,11 +63,15 @@
       <input id="note" maxlength="500" placeholder="Note (press / to type, Esc to leave)">
     </fieldset>
     <fieldset>
-      <legend>Verdict</legend>
+      <legend>What the page holds (recorded whatever the verdict)</legend>
+      <div id="features"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Verdict (printed text only)</legend>
       <button id="good"><kbd>G</kbd> good</button>
       <button id="bad"><kbd>B</kbd> bad</button>
       <button id="skip"><kbd>S</kbd> skip</button>
-      <div class="dim">Good: every box sits on its word and no wrong word was seen. Bad: anything else, with a reason or a marked word.</div>
+      <div class="dim">Judge the printed text. Good: every box covers at least half of its own word and no wrong word was seen. Bad: anything else, with a reason or a marked word. Handwriting the layer did not read is not an error: press H. Rules: docs/review-guide.md.</div>
     </fieldset>
     <fieldset>
       <legend>Text layer, in reading order</legend>
@@ -79,11 +84,12 @@
 "use strict";
 const MODES = [["wrongText", "1", "wrong text"], ["wrongPosition", "2", "wrong position"], ["extraText", "3", "extra text"], ["missingText", "4", "missing text (click the place)"]];
 const TOGGLES = [["textInDarkRegion", "D", "text in dark region"], ["notADocument", "N", "not a document"], ["other", "O", "other"]];
+const FEATURES = [["handwriting", "H", "handwriting"], ["formMarks", "F", "checkboxes, form lines, table rules"]];
 const COLORS = {wrongText: "#d11", wrongPosition: "#d80", extraText: "#82c"};
 const el = id => document.getElementById(id);
 const canvas = el("page"), ctx = canvas.getContext("2d");
 let info = null, item = null, bitmap = null, revealed = false, showBoxes = true, zoom = 1.25;
-let mode = "wrongText", marks = {}, missing = [], reasons = new Set(), hoverKey = null, busy = false;
+let mode = "wrongText", marks = {}, missing = [], reasons = new Set(), features = new Set(), partial = false, hoverKey = null, busy = false;
 
 function say(text) { el("msg").textContent = text || ""; }
 async function getJson(path) { const r = await fetch(path, {cache: "no-store"}); return r.json(); }
@@ -182,6 +188,15 @@ function setMode(name) {
 function refreshReasons() {
   for (const b of el("reasons").children) { b.className = reasons.has(b.dataset.name) ? "on" : ""; }
 }
+function refreshFeatures() {
+  for (const b of el("features").children) { b.className = features.has(b.dataset.name) ? "on" : ""; }
+  el("partial").className = partial ? "on" : "";
+}
+function toggleFeature(name) {
+  if (features.has(name)) { features.delete(name); } else { features.add(name); }
+  refreshFeatures();
+}
+function togglePartial() { partial = !partial; refreshFeatures(); }
 function toggleReason(name) {
   if (reasons.has(name)) { reasons.delete(name); } else { reasons.add(name); }
   refreshReasons();
@@ -198,9 +213,9 @@ async function refreshState() {
 async function open(itemNo) {
   busy = true;
   blank();
-  item = null; revealed = false; marks = {}; missing = []; reasons = new Set(); hoverKey = null;
+  item = null; revealed = false; marks = {}; missing = []; reasons = new Set(); features = new Set(); partial = false; hoverKey = null;
   el("note").value = "";
-  refreshReasons();
+  refreshReasons(); refreshFeatures();
   refreshCounts();
   try {
     if (itemNo === null || itemNo === undefined) {
@@ -240,7 +255,7 @@ async function verdict(name) {
   busy = true; say("");
   try {
     const state = await post("api/label", {itemNo: item.itemNo, verdict: name, reasons: Array.from(reasons), wordMarks: marks,
-      missingMarks: missing, note: el("note").value, revealed: revealed, counts: {words: item.words.length, withheld: item.withheldCount}});
+      missingMarks: missing, note: el("note").value, revealed: revealed, features: Array.from(features), notAllMarked: partial, counts: {words: item.words.length, withheld: item.withheldCount}});
     busy = false;
     await refreshState();
     await open(state.next);
@@ -291,11 +306,12 @@ document.addEventListener("keydown", event => {
   const act = {" ": reveal, g: () => verdict("good"), b: () => verdict("bad"), s: () => verdict("skip"), p: protect,
     t: () => { showBoxes = !showBoxes; draw(); }, "+": () => { zoom = Math.min(4, zoom + 0.25); draw(); }, "=": () => { zoom = Math.min(4, zoom + 0.25); draw(); },
     "-": () => { zoom = Math.max(0.5, zoom - 0.25); draw(); }, u: () => { const n = Number(el("itemNo").textContent); if (n > 1) { open(n - 1); } },
-    "/": () => el("note").focus()}[key];
-  const m = MODES.find(x => x[1] === key), r = TOGGLES.find(x => x[1].toLowerCase() === key);
+    "/": () => el("note").focus(), m: togglePartial}[key];
+  const m = MODES.find(x => x[1] === key), r = TOGGLES.find(x => x[1].toLowerCase() === key), f = FEATURES.find(x => x[1].toLowerCase() === key);
   if (act) { event.preventDefault(); act(); }
   else if (m) { setMode(m[0]); }
   else if (r) { toggleReason(r[0]); }
+  else if (f) { toggleFeature(f[0]); }
 });
 
 for (const [name, key, label] of MODES) {
@@ -306,6 +322,11 @@ for (const [name, key, label] of TOGGLES) {
   const b = document.createElement("button"); b.dataset.name = name; b.textContent = key + "  " + label;
   b.addEventListener("click", () => toggleReason(name)); el("reasons").appendChild(b);
 }
+for (const [name, key, label] of FEATURES) {
+  const b = document.createElement("button"); b.dataset.name = name; b.textContent = key + "  " + label;
+  b.addEventListener("click", () => toggleFeature(name)); el("features").appendChild(b);
+}
+el("partial").addEventListener("click", togglePartial);
 el("reveal").addEventListener("click", reveal); el("protect").addEventListener("click", protect);
 el("boxes").addEventListener("click", () => { showBoxes = !showBoxes; draw(); });
 el("zoomIn").addEventListener("click", () => { zoom = Math.min(4, zoom + 0.25); draw(); });

@@ -73,7 +73,7 @@ def test_provisional_outputs_are_kept_apart(built):
         assert record["provisional"] is True and record["requiresCleanTree"] is True
         kept = json.loads((config.provenanceDir / f"{record['runId']}.json").read_text(encoding="utf-8"))
         assert kept["fingerprint"] == record["fingerprint"] and kept["outputs"] == record["outputs"]
-    assert records["layer1Read"]["logicVersion"] == 1 and "pymupdf" in records["layer1Read"]["libraries"]
+    assert records["layer1Read"]["logicVersion"] == Layer1Read.logicVersion == 2 and "pymupdf" in records["layer1Read"]["libraries"]
     assert records["layer1Derive"]["libraries"] == {"duckdb": records["layer1Derive"]["libraryVersions"]["duckdb"]}
 
 
@@ -84,7 +84,7 @@ class Intruder(Layer1Derive):
 
 
 class NewerLogic(Layer1Read):
-    logicVersion = 2
+    logicVersion = Layer1Read.logicVersion + 1
 
 
 def test_a_table_path_has_one_writer(built):

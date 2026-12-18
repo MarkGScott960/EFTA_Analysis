@@ -173,22 +173,28 @@ def test_labels_are_checked_and_appended(built):
                 {"verdict": "good", "revealed": True, "reasons": ["other"]},
                 {"verdict": "bad", "revealed": True},
                 {"verdict": "bad", "revealed": True, "wordMarks": {key: "missingText"}},
-                {"verdict": "bad", "revealed": True, "reasons": ["other"], "note": "caf\u00e9"}):
+                {"verdict": "bad", "revealed": True, "reasons": ["other"], "note": "caf\u00e9"},
+                {"verdict": "good", "revealed": True, "features": ["signature"]},
+                {"verdict": "good", "revealed": True, "notAllMarked": True},
+                {"verdict": "skip", "notAllMarked": True}):
         with pytest.raises(ReviewError):
             app.label(dict(bad, itemNo=first))
     with pytest.raises(ReviewError):
         app.label({"itemNo": 99, "verdict": "skip"})
     assert not log_path(config, "wordBoxes", "wb-test").exists()                 # a refused label writes nothing
     state = app.label({"itemNo": first, "verdict": "bad", "revealed": True, "wordMarks": {key: "wrongText"},
-                       "missingMarks": [[10, 20]], "note": "  two   spaces ", "counts": {"words": 12, "withheld": 0}})
+                       "missingMarks": [[10, 20]], "note": "  two   spaces ", "counts": {"words": 12, "withheld": 0},
+                       "features": ["formMarks", "handwriting"], "notAllMarked": True})
     assert state["labeled"] == 1 and state["next"] == 2
-    app.label({"itemNo": first, "verdict": "good", "revealed": True})            # a relabel is a new line
+    app.label({"itemNo": first, "verdict": "good", "revealed": True, "features": ["handwriting"]})   # a relabel is a new line: good printed text on a page with handwriting
     app.label({"itemNo": 2, "verdict": "skip"})
     lines = read_lines(log_path(config, "wordBoxes", "wb-test"))
     assert [(r["itemNo"], r["verdict"]) for r in lines] == [(first, "bad"), (first, "good"), (2, "skip")]
     assert lines[0]["reasons"] == ["wrongText", "missingText"] and lines[0]["wordMarks"] == {key: "wrongText"}
     assert lines[0]["note"] == "two spaces" and lines[0]["wordCount"] == 12 and lines[0]["sampleId"] == "wb-test"
-    assert lines[0]["layer1Runs"]["read"] and lines[0]["toolVersion"] == 1 and lines[0]["showing"] in (1, 2)
+    assert lines[0]["layer1Runs"]["read"] and lines[0]["toolVersion"] == 2 and lines[0]["showing"] in (1, 2)
+    assert lines[0]["features"] == ["handwriting", "formMarks"] and lines[0]["notAllMarked"] is True
+    assert lines[1]["features"] == ["handwriting"] and lines[2]["features"] == [] and lines[2]["notAllMarked"] is False
     assert app.state()["labeled"] == 2
     app.close()
 

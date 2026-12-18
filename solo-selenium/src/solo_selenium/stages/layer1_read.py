@@ -197,6 +197,41 @@ def paint_summary(log):
     return len(kinds), order, paints
 
 
+def text_paints_outside(log, width, height):
+    """(partly outside, fully outside): text paint operations whose box leaves the page.
+
+    The reader gives words only for text on the page: a word past the edge is cut and text
+    off the page is left out. The paint log still lists every text operation with its box, on
+    the page before rotation, so these two counts say whether anything was cut or left out.
+    """
+    partly = fully = 0
+    slack = BOX_TOLERANCE / 100.0
+    for entry in log:
+        kind, (x0, y0, x1, y1) = entry[0], entry[1]
+        if "text" not in kind or kind.startswith("clip") or x1 <= x0 or y1 <= y0:
+            continue
+        if x1 <= 0 or y1 <= 0 or x0 >= width or y0 >= height:
+            fully += 1
+        elif x0 < -slack or y0 < -slack or x1 > width + slack or y1 > height + slack:
+            partly += 1
+    return partly, fully
+
+
+def crop_columns(media, crop):
+    """The crop box against the media box, both as the reader gives them before rotation.
+
+    The reader gives the crop box with y measured down from the top of the media box and x in the
+    PDF's own units, so the offset of its top left corner is (crop.x0 - media.x0, crop.y0).
+    """
+    offsetX, offsetY = hundredths(crop.x0 - media.x0), hundredths(crop.y0)
+    cropWidth, cropHeight = hundredths(crop.width), hundredths(crop.height)
+    differs = (abs(cropWidth - hundredths(media.width)) > BOX_TOLERANCE
+               or abs(cropHeight - hundredths(media.height)) > BOX_TOLERANCE
+               or abs(offsetX) > BOX_TOLERANCE or abs(offsetY) > BOX_TOLERANCE)
+    return {"mediaX0": hundredths(media.x0), "mediaY0": hundredths(media.y0), "cropOffsetX": offsetX,
+            "cropOffsetY": offsetY, "cropWidth": cropWidth, "cropHeight": cropHeight, "cropDiffers": differs}
+
+
 def blank_to_none(value):
     value = value if isinstance(value, str) else None
     return value if value and value.strip() else None
@@ -263,7 +298,13 @@ def file_metadata_row(doc, item, sha256Read, sizeRead, offsets):
         value = doc.is_form_pdf
         return int(value) if value else 0
 
+    def layers():
+        found = doc.get_ocgs() or {}
+        return len(found), sum(1 for layer in found.values() if not layer.get("on", True))
+
+    layerCounts = _safe(layers) or (None, None)
     return {
+        "layerCount": layerCounts[0], "layersOffCount": layerCounts[1],
         "fileId": item.fileId, "sha256Read": sha256Read, "sha256Matches": sha256Read == item.sha256,
         "sizeBytesRead": sizeRead, "sizeMatches": sizeRead == item.sizeBytes,
         "pageCountRead": pageCount, "pageCountMatchesManifest": pageCount == item.pageCount,
@@ -370,7 +411,8 @@ def read_page(doc, fileId, pageNo, imageCache, settings, clock=time.perf_counter
     counts["seconds.text"] += clock() - started
 
     started = clock()
-    paintOpCount, paintOrder, imagePaints = paint_summary(page.get_bboxlog())
+    paintLog = page.get_bboxlog()
+    paintOpCount, paintOrder, imagePaints = paint_summary(paintLog)
     largest = None
     paintRows = []
     for paintNo, (seq, kind, bbox) in enumerate(imagePaints, start=1):
@@ -449,16 +491,15 @@ def read_page(doc, fileId, pageNo, imageCache, settings, clock=time.perf_counter
                                "x0": x0, "y0": y0, "x1": x1, "y1": y1})
     content = page.read_contents() or b""
     crop = page.cropbox
+    textPartlyOutside, textOutside = text_paints_outside(paintLog, crop.width, crop.height)
     counts["seconds.objects"] += clock() - started
 
     pageRow = {
         "fileId": fileId, "pageNo": pageNo, "eftaExpected": expected_efta_number(fileId, pageNo),
         "pageWidth": hundredths(rect.width), "pageHeight": hundredths(rect.height), "rotation": int(page.rotation),
         "mediaWidth": hundredths(media.width), "mediaHeight": hundredths(media.height),
-        # The reader reports the two boxes from different corners, so compare size and offset, not coordinates.
-        "cropDiffers": (abs(hundredths(crop.width) - hundredths(media.width)) > BOX_TOLERANCE
-                        or abs(hundredths(crop.height) - hundredths(media.height)) > BOX_TOLERANCE
-                        or any(abs(hundredths(v)) > BOX_TOLERANCE for v in tuple(page.cropbox_position))),
+        **crop_columns(media, crop),
+        "textPaintsPartlyOutside": textPartlyOutside, "textPaintsOutside": textOutside,
         "contentLength": len(content), "contentSha256": hashlib.sha256(content).hexdigest(),
         "visibleCharCount": visibleChars, "invisibleCharCount": invisibleChars,
         "imageCount": len(imageRows), "imagePaintCount": len(imagePaints),
@@ -475,7 +516,9 @@ def read_page(doc, fileId, pageNo, imageCache, settings, clock=time.perf_counter
 
 def failed_page_row(fileId, pageNo, errorType):
     row = {name: None for name in (
-        "pageWidth", "pageHeight", "rotation", "mediaWidth", "mediaHeight", "cropDiffers", "contentLength",
+        "pageWidth", "pageHeight", "rotation", "mediaWidth", "mediaHeight", "mediaX0", "mediaY0", "cropOffsetX",
+        "cropOffsetY", "cropWidth", "cropHeight", "cropDiffers", "textPaintsPartlyOutside", "textPaintsOutside",
+        "contentLength",
         "contentSha256", "visibleCharCount",
         "invisibleCharCount", "imageCount", "imagePaintCount", "imagePaintSeq", "imageX0", "imageY0", "imageX1",
         "imageY1", "drawingCount", "annotationCount", "linkCount", "paintOpCount", "paintOrder")}
@@ -594,7 +637,7 @@ class Layer1Read(Stage):
     parallel = True
     needsDataRoot = True
     configKeys = ("excludedSets", "layer1")
-    logicVersion = 1
+    logicVersion = 2            # 2: crop box compared from its own corner; page boxes, text outside the page, layers
     fingerprintLibraries = (READER,)
     requiresCleanTree = True
     errorsSchema = "readErrors"

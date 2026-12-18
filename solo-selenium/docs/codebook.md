@@ -187,7 +187,7 @@ How to read it:
 ## fileMetadata
 
 - Layer: 1
-- Schema version: 1
+- Schema version: 2
 - Primary key: `dataSet`, `fileId`
 - Table tier: 1 (working). The whole table stays at or below this tier, whatever the column tiers say.
 - One row per PDF that the layer 1 read stage could open: what the file itself says, and whether the bytes read are the bytes in layer 0. Every readable file outside the test folders is read, included or not; join to files and filter on included. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3).
@@ -223,6 +223,8 @@ How to read it:
 | `formFieldCount` | int32 | stored | 3 (public) | Number of form fields; 0 when the file is not a form. Null when it could not be read. |
 | `xrefLength` | int32 | stored | 3 (public) | Number of entries in the file's object table, a rough measure of how many objects it holds. Null when it could not be read. |
 | `isLinearized` | bool | stored | 3 (public) | The file is laid out for fast web viewing. Null when it could not be read. |
+| `layerCount` | int32 | stored | 3 (public) | Number of layers (optional content groups) the file defines. Content on a layer can be shown or hidden. Null when it could not be read. |
+| `layersOffCount` | int32 | stored | 3 (public) | Number of layers that are switched off when the file is opened. What is drawn on such a layer is not displayed, and is in no row of words, spans, chars, pageText, drawings, or imagePaints; it is still in pdfObjects. Null when it could not be read. |
 
 ## imagePaints
 
@@ -337,7 +339,7 @@ How to read it:
 ## pages
 
 - Layer: 1
-- Schema version: 1
+- Schema version: 2
 - Primary key: `dataSet`, `fileId`, `pageNo`
 - Table tier: 1 (working). The whole table stays at or below this tier, whatever the column tiers say.
 - One row per page of every file the read stage opened, as read from the PDF. Nothing here is a judgment: thresholds and the stamp live in pageTextMeasures and pageObjectMeasures. A page the reader failed on keeps its row, with readError set and the other columns null. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3).
@@ -353,7 +355,15 @@ How to read it:
 | `rotation` | int32 | stored | 3 (public) | Page rotation in degrees (0, 90, 180, or 270). Every position in the layer 1 tables is already on the rotated page. |
 | `mediaWidth` | int32 | stored | 3 (public) | Width of the page's media box before rotation, in hundredths of a PDF point. |
 | `mediaHeight` | int32 | stored | 3 (public) | Height of the page's media box before rotation, in hundredths of a PDF point. |
-| `cropDiffers` | bool | stored | 3 (public) | The page's crop box differs from its media box by more than 0.01 point on any side, so only part of the media box is displayed. |
+| `mediaX0` | int32 | stored | 3 (public) | Left edge of the page's media box in the PDF's own coordinates, in hundredths of a PDF point. Usually 0. |
+| `mediaY0` | int32 | stored | 3 (public) | Bottom edge of the page's media box in the PDF's own coordinates (measured upward), in hundredths of a PDF point. Usually 0. |
+| `cropOffsetX` | int32 | stored | 3 (public) | Distance from the left edge of the media box to the left edge of the crop box, before rotation, in hundredths of a PDF point. 0 when the page has no crop box. |
+| `cropOffsetY` | int32 | stored | 3 (public) | Distance from the top edge of the media box down to the top edge of the crop box, before rotation, in hundredths of a PDF point. 0 when the page has no crop box. |
+| `cropWidth` | int32 | stored | 3 (public) | Width of the page's crop box before rotation, in hundredths of a PDF point. Equal to mediaWidth when the page has no crop box. |
+| `cropHeight` | int32 | stored | 3 (public) | Height of the page's crop box before rotation, in hundredths of a PDF point. Equal to mediaHeight when the page has no crop box. |
+| `cropDiffers` | bool | stored | 3 (public) | The crop box differs from the media box by more than 0.01 point in width, height, or either offset (cropWidth, cropHeight, cropOffsetX, cropOffsetY against mediaWidth and mediaHeight), so only part of the media box is displayed. A media box that does not start at the origin is not a crop. In schema version 1 this flag was wrong: it was true wherever mediaX0 was not 0. |
+| `textPaintsPartlyOutside` | int32 | stored | 3 (public) | Text-drawing operations whose box crosses an edge of the page by more than 0.01 point. The reader cuts such text at the edge, so words and chars can hold a cut word. |
+| `textPaintsOutside` | int32 | stored | 3 (public) | Text-drawing operations whose box lies wholly outside the page. Their text is in no row of words, spans, chars, or pageText; it is still in the page's drawing instructions in pdfObjects. |
 | `contentLength` | int32 | stored | 3 (public) | Length in bytes of the page's drawing instructions (its content streams, decompressed and joined). |
 | `contentSha256` | string | stored | 3 (public) | SHA-256 of those drawing instructions, lowercase hex. Two pages with the same value draw exactly the same things, apart from the images and fonts they refer to. |
 | `visibleCharCount` | int32 | stored | 3 (public) | Characters of the PDF's own text layer that are drawn visibly (filled or stroked), white space not counted. |

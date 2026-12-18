@@ -17,7 +17,7 @@ from ..page_image import Caller, PageImageReader, PageRefused
 from ..protected import family
 from ..runner import RunnerError, git_state, table_base, utc_now
 from ..schemas import load_schema
-from . import PAGE_REASONS, TOOL_VERSION, VERDICTS, WORD_REASONS, review_settings
+from . import PAGE_FEATURES, PAGE_REASONS, TOOL_VERSION, VERDICTS, WORD_REASONS, review_settings
 from .labels import (append_line, latest_by_item, log_path, read_lines, reported_pages, reports_path, sample_path)
 from .pixels import box_pixels, dark_mask, dark_share, png_gray, thumbnail
 from .sample import layer1_runs
@@ -108,6 +108,7 @@ class ReviewApp:
                 "labeled": len(latest), "notShowable": len(refused), "next": todo[0] if todo else None,
                 "textSource": self.sample["textSource"],
                 "wordReasons": list(WORD_REASONS), "pageReasons": list(PAGE_REASONS), "verdicts": list(VERDICTS),
+                "pageFeatures": list(PAGE_FEATURES), "toolVersion": TOOL_VERSION,
                 "provisional": self.config.provisional}
 
     def item(self, itemNo):
@@ -157,6 +158,11 @@ class ReviewApp:
         missingMarks = payload.get("missingMarks") or []
         note = payload.get("note") or ""
         revealed = bool(payload.get("revealed"))
+        features = payload.get("features") or []
+        notAllMarked = payload.get("notAllMarked", False)
+        if (not isinstance(features, list) or any(f not in PAGE_FEATURES for f in features)
+                or not isinstance(notAllMarked, bool)):
+            raise ReviewError("The label is not in the expected form.")
         if verdict not in VERDICTS:
             raise ReviewError("The verdict must be good, bad, or skip.")
         if (not isinstance(reasons, list) or any(r not in PAGE_REASONS for r in reasons)
@@ -171,8 +177,10 @@ class ReviewApp:
             raise ReviewError("Notes use standard keyboard characters only.")
         if verdict != "skip" and not revealed:
             raise ReviewError("Reveal the page before judging it.")
-        if verdict == "good" and (reasons or wordMarks or missingMarks):
+        if verdict == "good" and (reasons or wordMarks or missingMarks or notAllMarked):
             raise ReviewError("A good page has no reasons and no marked words.")
+        if notAllMarked and verdict != "bad":
+            raise ReviewError("\"Not all marked\" goes with a bad page.")
         if verdict == "bad" and not (reasons or wordMarks or missingMarks):
             raise ReviewError("A bad page needs a reason or a marked word.")
         reasons = sorted(set(reasons) | set(wordMarks.values()) | ({"missingText"} if missingMarks else set()),
@@ -182,6 +190,7 @@ class ReviewApp:
         record = self._base_record(item)
         record.update(verdict=verdict, reasons=reasons, wordMarks=dict(sorted(wordMarks.items())),
                       missingMarks=missingMarks, note=" ".join(note.split())[:NOTE_LIMIT], revealed=revealed,
+                      features=sorted(set(features), key=PAGE_FEATURES.index), notAllMarked=notAllMarked,
                       wordCount=int(counts.get("words", 0)), withheldCount=int(counts.get("withheld", 0)),
                       secondsShown=None if shownAt is None else round(time.time() - shownAt, 1))
         append_line(self.logPath, record, self.config.dataRoot)
@@ -197,6 +206,7 @@ class ReviewApp:
         append_line(reports_path(self.config), record, self.config.dataRoot)
         skip = self._base_record(item)
         skip.update(verdict="skip", reasons=["notADocument"], wordMarks={}, missingMarks=[], note="", revealed=False,
+                    features=[], notAllMarked=False,
                     wordCount=0, withheldCount=0, secondsShown=None, reportedShouldBeProtected=True)
         append_line(self.logPath, skip, self.config.dataRoot)
         return self.state()

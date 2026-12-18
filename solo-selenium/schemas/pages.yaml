@@ -1,6 +1,6 @@
 table: pages
 layer: 1
-schemaVersion: 1
+schemaVersion: 2
 primaryKey: [dataSet, fileId, pageNo]
 tableTier: 1
 description: "One row per page of every file the read stage opened, as read from the PDF. Nothing here is a judgment: thresholds and the stamp live in pageTextMeasures and pageObjectMeasures. A page the reader failed on keeps its row, with readError set and the other columns null. Working tier as a whole until redaction boxes exist (phase-1-spec.md section 3)."
@@ -50,10 +50,50 @@ columns:
     kind: stored
     definition: "Height of the page's media box before rotation, in hundredths of a PDF point."
     tier: 3
+  - name: mediaX0
+    type: int32
+    kind: stored
+    definition: "Left edge of the page's media box in the PDF's own coordinates, in hundredths of a PDF point. Usually 0."
+    tier: 3
+  - name: mediaY0
+    type: int32
+    kind: stored
+    definition: "Bottom edge of the page's media box in the PDF's own coordinates (measured upward), in hundredths of a PDF point. Usually 0."
+    tier: 3
+  - name: cropOffsetX
+    type: int32
+    kind: stored
+    definition: "Distance from the left edge of the media box to the left edge of the crop box, before rotation, in hundredths of a PDF point. 0 when the page has no crop box."
+    tier: 3
+  - name: cropOffsetY
+    type: int32
+    kind: stored
+    definition: "Distance from the top edge of the media box down to the top edge of the crop box, before rotation, in hundredths of a PDF point. 0 when the page has no crop box."
+    tier: 3
+  - name: cropWidth
+    type: int32
+    kind: stored
+    definition: "Width of the page's crop box before rotation, in hundredths of a PDF point. Equal to mediaWidth when the page has no crop box."
+    tier: 3
+  - name: cropHeight
+    type: int32
+    kind: stored
+    definition: "Height of the page's crop box before rotation, in hundredths of a PDF point. Equal to mediaHeight when the page has no crop box."
+    tier: 3
   - name: cropDiffers
     type: bool
     kind: stored
-    definition: "The page's crop box differs from its media box by more than 0.01 point on any side, so only part of the media box is displayed."
+    definition: "The crop box differs from the media box by more than 0.01 point in width, height, or either offset (cropWidth, cropHeight, cropOffsetX, cropOffsetY against mediaWidth and mediaHeight), so only part of the media box is displayed. A media box that does not start at the origin is not a crop. In schema version 1 this flag was wrong: it was true wherever mediaX0 was not 0."
+    tier: 3
+  - name: textPaintsPartlyOutside
+    type: int32
+    kind: stored
+    definition: "Text-drawing operations whose box crosses an edge of the page by more than 0.01 point. The reader cuts such text at the edge, so words and chars can hold a cut word."
+    tier: 3
+  - name: textPaintsOutside
+    type: int32
+    kind: stored
+    definition: "Text-drawing operations whose box lies wholly outside the page. Their text is in no row of words, spans, chars, or pageText; it is still in the page's drawing instructions in pdfObjects."
     tier: 3
   - name: contentLength
     type: int32

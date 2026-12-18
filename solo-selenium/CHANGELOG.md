@@ -28,8 +28,8 @@ All notable changes to solo-selenium. Dates are year-month-day.
   `data/labels/samples`; labels are append-only logs under `data/labels`. Pages come from the shared
   page-image function, open as a coarse thumbnail, and are never stored; the text of a word on a mostly
   dark region is never sent to the browser. Settings: `review` in `config.yaml`. Rulings R1 to R8 are in
-  `docs/decisions/2026-12-17-phase-1-review.md`, section 3c. Tested on synthetic PDFs; the page itself
-  had not been opened in a browser when this was written.
+  `docs/decisions/2026-12-17-phase-1-review.md`, section 3c. Tool version 2 adds the page features
+  `handwriting` and `formMarks`, the `notAllMarked` flag, and the written rules in `docs/review-guide.md`.
 - Schema fields `partitionBy` (a `textSource` folder above `dataSet`) and `tableTier` (a cap on the
   release tier of a whole table). All layer 1 tables have `tableTier: 1`.
 
@@ -67,15 +67,23 @@ All notable changes to solo-selenium. Dates are year-month-day.
   `docs/decisions/2026-12-17-phase-1-review.md`, section 7. `phase-1-spec.md` is version 0.5.
 - The review sample draws several pages per clean file where a set has fewer clean files than pages wanted.
 
-### Known faults
+### Changed after the first run (the release is to be read a second time)
 
-- `pages.cropDiffers` does not mean what its name says: it is true where the media box starts at an x other than
-  0, whether or not there is a crop box (103,814 pages, all with page and media box of the same size). Not yet
-  ruled on; see the decision record, section 7, F2.
+- Read stage, logic version 2. `pages` (schema version 2) stores the page boxes (`mediaX0`, `mediaY0`,
+  `cropOffsetX`, `cropOffsetY`, `cropWidth`, `cropHeight`) and computes `cropDiffers` from them; in version 1
+  the flag was true wherever the media box did not start at x = 0 (103,814 pages). It also counts text drawn
+  across or outside the page's edge (`textPaintsPartlyOutside`, `textPaintsOutside`), which the reader cuts or
+  leaves out. `fileMetadata` (schema version 2) counts layers and layers switched off (`layerCount`,
+  `layersOffCount`). The summary report has a new table for these.
+- No other table changes: on the golden set only the hashes of `pages` and `fileMetadata` moved.
+- Rulings: `docs/decisions/2026-12-17-phase-1-review.md`, section 8. `phase-1-spec.md` is version 0.6.
 
 ### Still to do
 
+- Delete `data/layer1` (keep `data/runs` and `provenance/runs`), commit, and run the three layer 1 stages
+  again; compare the content hashes of the unchanged tables with the first run's.
 - `launchers\check-layer1.bat` (acceptance 6; takes as long as the read stage) and `launchers\check-r-layer1.bat`.
+- Draw the first real review sample (`wb-002`) after the second read.
 
 ## 0.1.0 (phase 0, closed 2026-12-17)
 
